@@ -1,7 +1,7 @@
 import type { PullRequestAction } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
-import { T, useMessages } from "gt-react";
+import { T, useMessages, Var } from "gt-react";
 import { EyeIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import { PullRequestChangeBreakdownStat } from "./PullRequestChangeBreakdownStat";
 import { PullRequestStackPopover } from "./PullRequestStackPopover";
@@ -9,11 +9,13 @@ import {
   PullRequestSpeedActions,
   type PullRequestSpeedActionResult,
 } from "./PullRequestSpeedActions";
-import { memo, type ReactNode, type RefCallback } from "react";
+import { Fragment, memo, type ReactNode, type RefCallback } from "react";
 
 import type { MessageResolver } from "~/i18n/messages";
+import { RelativeTime } from "~/components/RelativeTime";
 import { cn } from "~/lib/utils";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
+import { textDirection } from "~/textDirection";
 
 import { PullRequestChecksPopover } from "./PullRequestChecksPopover";
 import { pullRequestPanelReference } from "./usePullRequestDetail";
@@ -25,7 +27,6 @@ import {
   PULL_REQUEST_ROW_NUMBER_CLASS,
   PullRequestRowAuthor,
   PullRequestRowGlyph,
-  PullRequestRowLines,
 } from "./PullRequestListRow";
 import { PullRequestPrivateMark } from "./PullRequestDetailLayout";
 import {
@@ -73,94 +74,98 @@ function PullRequestRowLabels({ labels }: { labels: EnvironmentPullRequestEntry[
   );
 }
 
-function PullRequestRowStatusWord({
+function PullRequestRowStatusIcon({
   Icon,
   toneClassName,
-  children,
+  label,
 }: {
   Icon: LucideIcon | PullRequestGlyphIcon;
   toneClassName?: string;
-  children: ReactNode;
+  label: ReactNode;
 }) {
   return (
-    <span className="flex min-w-0 items-center gap-1">
-      <Icon aria-hidden className={cn("size-3 shrink-0", toneClassName)} />
-      <span className="truncate">{children}</span>
-    </span>
+    <SharedTooltipTrigger render={<span className="inline-flex shrink-0" />} label={label}>
+      <Icon aria-hidden className={cn("size-3", toneClassName)} />
+      <span className="sr-only">{label}</span>
+    </SharedTooltipTrigger>
   );
 }
 
 /**
- * What an open pull request waits on, in words: failing checks first, then conflicts, requested
- * changes, a draft, your review, running checks, a missing review, and last ready or passing.
- * Null when there is nothing to say, so the row keeps its time-only layout.
+ * What an open pull request waits on, as an icon with its words in the tooltip: failing checks
+ * first, then conflicts, requested changes, a draft, your review, running checks, a missing review,
+ * and last ready or passing. Null when there is nothing to say.
  */
 function pullRequestRowStatus(entry: EnvironmentPullRequestEntry, resolve: MessageResolver) {
   if (entry.state !== "open") return null;
   const checks = (label: ReactNode) =>
     entry.checksState === undefined ? null : (
-      <PullRequestChecksPopover
-        checksState={entry.checksState}
-        environmentId={entry.environmentId}
-        reference={{
-          ...pullRequestPanelReference({ ...entry, host: entry.host.toLowerCase() }),
-          allowStale: false,
-        }}
-        label={<span className="truncate">{label}</span>}
-      />
+      <SharedTooltipTrigger render={<span className="inline-flex shrink-0" />} label={label}>
+        <PullRequestChecksPopover
+          checksState={entry.checksState}
+          environmentId={entry.environmentId}
+          reference={{
+            ...pullRequestPanelReference({ ...entry, host: entry.host.toLowerCase() }),
+            allowStale: false,
+          }}
+          label={<span className="sr-only">{label}</span>}
+        />
+      </SharedTooltipTrigger>
     );
   if (entry.checksState === "failing") return checks(<T>Checks failing</T>);
   // A draft's conflict outranks the draft here; the shared resolver hides it for other callers.
   const conflict = resolvePullRequestConflict({ ...entry, isDraft: false }, resolve);
   if (conflict) {
     return (
-      <SharedTooltipTrigger
-        render={<span className="flex min-w-0 items-center gap-1" />}
+      <PullRequestRowStatusIcon
+        Icon={conflict.Icon}
+        toneClassName={conflict.toneClassName}
         label={conflict.label}
-      >
-        <conflict.Icon aria-hidden className={cn("size-3 shrink-0", conflict.toneClassName)} />
-        <span className="truncate">{conflict.label}</span>
-      </SharedTooltipTrigger>
+      />
     );
   }
   const review =
     entry.reviewDecision === undefined ? null : reviewDecisionPresentation(entry.reviewDecision);
   if (review && entry.reviewDecision === "changes-requested") {
     return (
-      <PullRequestRowStatusWord Icon={review.Icon} toneClassName={review.toneClassName}>
-        {resolve(review.label)}
-      </PullRequestRowStatusWord>
+      <PullRequestRowStatusIcon
+        Icon={review.Icon}
+        toneClassName={review.toneClassName}
+        label={resolve(review.label)}
+      />
     );
   }
   if (entry.isDraft) {
     const draft = resolvePullRequestState(entry, resolve);
     return (
-      <PullRequestRowStatusWord Icon={draft.Icon} toneClassName={draft.toneClassName}>
-        {draft.label}
-      </PullRequestRowStatusWord>
+      <PullRequestRowStatusIcon
+        Icon={draft.Icon}
+        toneClassName={draft.toneClassName}
+        label={draft.label}
+      />
     );
   }
   if (entry.viewerReviewRequested) {
-    return (
-      <PullRequestRowStatusWord Icon={EyeIcon}>
-        <T>Your review</T>
-      </PullRequestRowStatusWord>
-    );
+    return <PullRequestRowStatusIcon Icon={EyeIcon} label={<T>Your review</T>} />;
   }
   if (entry.checksState === "pending") return checks(<T>Checks running</T>);
   if (review && entry.reviewDecision === "review-required") {
     return (
-      <PullRequestRowStatusWord Icon={review.Icon} toneClassName={review.toneClassName}>
-        <T>Review required</T>
-      </PullRequestRowStatusWord>
+      <PullRequestRowStatusIcon
+        Icon={review.Icon}
+        toneClassName={review.toneClassName}
+        label={<T>Review required</T>}
+      />
     );
   }
   if (review && entry.reviewDecision === "approved") {
     return (
       checks(<T>Ready to merge</T>) ?? (
-        <PullRequestRowStatusWord Icon={review.Icon} toneClassName={review.toneClassName}>
-          {resolve(review.label)}
-        </PullRequestRowStatusWord>
+        <PullRequestRowStatusIcon
+          Icon={review.Icon}
+          toneClassName={review.toneClassName}
+          label={resolve(review.label)}
+        />
       )
     );
   }
@@ -209,6 +214,97 @@ function PullRequestRowImpl({
 }) {
   const { Icon, providerName, terminology } = getSourceControlPresentationForKind(entry.provider);
   const resolve = useMessages();
+  const reference = {
+    projectId: entry.projectId,
+    host: entry.host,
+    repository: entry.repository,
+    number: entry.number,
+  };
+  const login = entry.author?.login ?? "ghost";
+  const status = pullRequestRowStatus(entry, resolve);
+  const meta = [
+    {
+      key: "number",
+      node: (
+        <span
+          className={PULL_REQUEST_ROW_NUMBER_CLASS}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void showPullRequestLinkContextMenu({
+              url: entry.url,
+              openLabel: openOnHostLabel(sourceControlClients.get(entry.provider)),
+              position: { x: event.clientX, y: event.clientY },
+              source: contextMenuSourceOf(event),
+            });
+          }}
+        >
+          #{entry.number}
+        </span>
+      ),
+    },
+    showProvider && {
+      key: "provider",
+      node: (
+        <SharedTooltipTrigger
+          render={<span className="inline-flex shrink-0" />}
+          label={providerName}
+        >
+          <Icon aria-label={providerName} className="size-3" />
+        </SharedTooltipTrigger>
+      ),
+    },
+    {
+      key: "author",
+      node: (
+        <span className="min-w-0 truncate">
+          {entry.updatedAt ? (
+            <T>
+              <Var>{login}</Var> updated <Var>{<RelativeTime timestamp={entry.updatedAt} />}</Var>
+            </T>
+          ) : (
+            login
+          )}
+        </span>
+      ),
+    },
+    showProjectTitle && {
+      key: "repository",
+      node: <span className="min-w-0 truncate">{entry.repository}</span>,
+    },
+    environmentLabel && {
+      key: "environment",
+      node: <span className="min-w-0 max-w-32 truncate">{environmentLabel}</span>,
+    },
+    entry.stack && {
+      key: "stack",
+      node: (
+        <PullRequestStackPopover
+          environmentId={entry.environmentId}
+          reference={reference}
+          membership={entry.stack}
+          onSelect={(target) =>
+            onSelect({ ...target, host: entry.host, environmentId: entry.environmentId })
+          }
+        />
+      ),
+    },
+    status && { key: "status", node: status },
+    matchedElsewhere && {
+      key: "matched",
+      node: (
+        <SharedTooltipTrigger
+          render={<span className="flex min-w-0 items-center gap-1" />}
+          label={<T>Matched in the description</T>}
+        >
+          <SearchIcon aria-hidden className="size-3 shrink-0" />
+          <span className="truncate">
+            <T>matched in the description</T>
+          </span>
+        </SharedTooltipTrigger>
+      ),
+    },
+  ].filter((item) => !!item);
   return (
     <div
       ref={statsRef}
@@ -242,108 +338,42 @@ function PullRequestRowImpl({
           baseBranch={entry.baseBranch}
           className="mt-0.75 self-start"
         />
-        <PullRequestRowLines
-          number={
+        <span className="@container/pr-row-meta min-w-0 flex-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
             <span
-              className={PULL_REQUEST_ROW_NUMBER_CLASS}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                void showPullRequestLinkContextMenu({
-                  url: entry.url,
-                  openLabel: openOnHostLabel(sourceControlClients.get(entry.provider)),
-                  position: { x: event.clientX, y: event.clientY },
-                  source: contextMenuSourceOf(event),
-                });
-              }}
+              className="min-w-0 line-clamp-2 text-sm font-medium wrap-anywhere"
+              dir={textDirection(entry.title)}
             >
-              #{entry.number}
+              {entry.title}
             </span>
-          }
-          title={entry.title}
-          signals={
-            entry.visibility === "private" ? (
-              <PullRequestPrivateMark className="size-3 text-muted-foreground" />
-            ) : null
-          }
-          status={
-            <>
-              {entry.stack ? (
-                <PullRequestStackPopover
-                  environmentId={entry.environmentId}
-                  reference={{
-                    projectId: entry.projectId,
-                    host: entry.host,
-                    repository: entry.repository,
-                    number: entry.number,
-                  }}
-                  membership={entry.stack}
-                  onSelect={(target) =>
-                    onSelect({ ...target, host: entry.host, environmentId: entry.environmentId })
-                  }
-                />
-              ) : null}
-              <PullRequestChangeBreakdownStat
-                environmentId={entry.environmentId}
-                reference={{
-                  projectId: entry.projectId,
-                  host: entry.host,
-                  repository: entry.repository,
-                  number: entry.number,
-                }}
-                additions={entry.additions}
-                deletions={entry.deletions}
-                className="font-mono"
-              />
-            </>
-          }
-          metaClassName="@container/pr-row-meta"
-          meta={
-            <>
-              {matchedElsewhere ? (
-                <SharedTooltipTrigger
-                  render={
-                    <span className="flex min-w-6 items-center gap-1 overflow-hidden rounded-full border border-border/60 px-1 text-3xs" />
-                  }
-                  label={
-                    <>
-                      <T>Matched in the description</T>
-                    </>
-                  }
-                >
-                  <span className="sr-only">
-                    <T>matched in the description</T>
-                  </span>
-                  <SearchIcon aria-hidden className="size-3 shrink-0" />
-                  <span aria-hidden className="hidden truncate @xs/pr-row-meta:block">
-                    <T>matched in the description</T>
-                  </span>
-                </SharedTooltipTrigger>
-              ) : null}
-              {showProvider ? (
-                <SharedTooltipTrigger
-                  render={<span className="inline-flex shrink-0" />}
-                  label={providerName}
-                >
-                  <Icon aria-label={providerName} className="size-3" />
-                </SharedTooltipTrigger>
-              ) : null}
-              <PullRequestRowAuthor
-                actor={entry.author}
-                className="min-w-3.5 max-w-40"
-                labelClassName="sr-only @xs/pr-row-meta:not-sr-only @xs/pr-row-meta:truncate"
-              />
-              {showProjectTitle ? <span className="truncate">{entry.repository}</span> : null}
-              {environmentLabel ? (
-                <span className="min-w-0 max-w-32 truncate">{environmentLabel}</span>
-              ) : null}
-              {entry.labels.length > 0 ? <PullRequestRowLabels labels={entry.labels} /> : null}
-            </>
-          }
-          metaStatus={pullRequestRowStatus(entry, resolve)}
-          updatedAt={entry.updatedAt}
-          layout="page"
-        />
+            {entry.visibility === "private" ? (
+              <PullRequestPrivateMark className="size-3 shrink-0 text-muted-foreground" />
+            ) : null}
+            {entry.labels.length > 0 ? <PullRequestRowLabels labels={entry.labels} /> : null}
+          </span>
+          <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-2xs text-muted-foreground">
+            {meta.map((item, index) => (
+              <Fragment key={item.key}>
+                {index > 0 ? <span aria-hidden>·</span> : null}
+                {item.node}
+              </Fragment>
+            ))}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-3 self-center pl-2 text-2xs">
+          <PullRequestChangeBreakdownStat
+            environmentId={entry.environmentId}
+            reference={reference}
+            additions={entry.additions}
+            deletions={entry.deletions}
+            className="font-mono"
+          />
+          <PullRequestRowAuthor
+            actor={entry.author}
+            avatarClassName="size-5"
+            labelClassName="sr-only"
+          />
+        </span>
       </button>
       {hostActions.size > 0 ? (
         <PullRequestSpeedActions

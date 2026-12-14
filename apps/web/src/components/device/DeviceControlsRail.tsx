@@ -5,7 +5,8 @@ import {
   Home,
   Keyboard,
   Box,
-  Maximize,
+  GripHorizontal,
+  GripVertical,
   MoreHorizontal,
   PictureInPicture2,
   Power,
@@ -19,8 +20,9 @@ import {
   SunIcon,
 } from "lucide-react";
 import { T, useGT, useMessages, msg } from "gt-react";
-import type { ReactNode } from "react";
+import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
+import { cn } from "~/lib/utils";
 import {
   Menu,
   MenuItem,
@@ -34,6 +36,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { preloadThreadPreviewMiniPlayer } from "../preview/ThreadPreviewMiniPlayerHost";
 import type { DeviceStreamHandle, DeviceViewControls } from "./DeviceStreamView";
+import { useDeviceRailPosition, type DeviceRailPosition } from "./deviceFrameLayout";
 import type { DeviceControls } from "./useDeviceControls";
 
 export function DeviceControlsRail(props: {
@@ -51,7 +54,28 @@ export function DeviceControlsRail(props: {
   onPowerOff: () => void;
 }) {
   const { view, handle, controls } = props;
-  const popupSide = "left";
+  const [position, setPosition] = useDeviceRailPosition();
+  const popupSide = POPUP_SIDE[position];
+  const vertical = position === "right";
+  const railRef = useRef<HTMLElement>(null);
+  const dragPointer = useRef<number | null>(null);
+  const snapToPointer = (event: PointerEvent) => {
+    const stage = railRef.current?.parentElement?.getBoundingClientRect();
+    if (!stage) return;
+    const distances: ReadonlyArray<readonly [DeviceRailPosition, number]> = [
+      ["right", stage.right - event.clientX],
+      ["top", event.clientY - stage.top],
+      ["bottom", stage.bottom - event.clientY],
+    ];
+    const [nearest] = distances.reduce((best, next) => (next[1] < best[1] ? next : best));
+    if (nearest !== position) setPosition(nearest);
+  };
+  const moveWithKeys = (event: KeyboardEvent) => {
+    const next = ARROW_POSITIONS[event.key];
+    if (!next) return;
+    event.preventDefault();
+    setPosition(next);
+  };
   const settings = controls.detail?.settings;
   const inputDisabled = !handle?.inputConnected;
   const runsHostCommands = props.hostKind === "local" || props.hostKind === "ssh";
@@ -61,10 +85,51 @@ export function DeviceControlsRail(props: {
   return (
     <aside
       aria-label={gt`Device controls`}
+      ref={railRef}
       data-layout="rail"
-      className="pointer-events-none absolute inset-y-0 right-0 z-10 flex w-14 flex-col items-center gap-2 overflow-y-auto [justify-content:safe_center] py-3 pr-2 [scrollbar-width:none]"
+      data-orientation={vertical ? "vertical" : "horizontal"}
+      className={cn(
+        "group/rail pointer-events-none absolute z-10 flex items-center gap-2 [justify-content:safe_center] [scrollbar-width:none]",
+        {
+          right: "inset-y-0 right-0 w-14 flex-col overflow-y-auto py-3 pr-2",
+          top: "inset-x-0 top-0 h-14 flex-row overflow-x-auto px-3 pt-2",
+          bottom: "inset-x-0 bottom-0 h-14 flex-row overflow-x-auto px-3 pb-2",
+        }[position],
+      )}
     >
-      <div className="pointer-events-auto flex shrink-0 flex-col items-center gap-1 overflow-y-auto rounded-full border border-border/50 bg-background/80 p-2 shadow-sm [scrollbar-width:none]">
+      <div
+        className={cn(
+          "pointer-events-auto flex shrink-0 items-center gap-1 rounded-full border border-border/50 bg-background/80 p-2 shadow-sm [scrollbar-width:none]",
+          vertical ? "flex-col overflow-y-auto" : "flex-row overflow-x-auto",
+        )}
+      >
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <button
+                type="button"
+                aria-label={gt`Move device controls`}
+                className="flex h-5 w-7 cursor-grab touch-none items-center group-data-[orientation=horizontal]/rail:h-7 group-data-[orientation=horizontal]/rail:w-5 justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:cursor-grabbing"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  dragPointer.current = event.pointerId;
+                }}
+                onPointerMove={(event) => {
+                  if (dragPointer.current === event.pointerId) snapToPointer(event);
+                }}
+                onPointerUp={() => (dragPointer.current = null)}
+                onLostPointerCapture={() => (dragPointer.current = null)}
+                onKeyDown={moveWithKeys}
+              />
+            }
+          >
+            {vertical ? <GripHorizontal className="size-4" /> : <GripVertical className="size-4" />}
+          </TooltipTrigger>
+          <TooltipPopup side={popupSide}>
+            <T>Drag to move to the top, right, or bottom</T>
+          </TooltipPopup>
+        </Tooltip>
         <RailButton
           tooltipSide={popupSide}
           label={gt({ context: "device home button" })`Home`}
@@ -248,11 +313,11 @@ export function DeviceControlsRail(props: {
         <RailDivider />
         <RailButton
           tooltipSide={popupSide}
-          label={gt`3D view`}
+          label={view.phone ? gt`Restore 3D view` : gt`3D view`}
           pressed={view.phone}
           disabled={!view.streaming || !!view.phoneUnavailableReason}
           description={view.phoneUnavailableReason ?? undefined}
-          onClick={view.showPhone}
+          onClick={view.phone ? view.resetView : view.showPhone}
         >
           <Box />
         </RailButton>
@@ -275,23 +340,31 @@ export function DeviceControlsRail(props: {
             <Keyboard />
           </RailButton>
         ) : null}
-        {view.phone ? (
-          <RailButton tooltipSide={popupSide} label={gt`Restore 3D view`} onClick={view.resetView}>
-            <Maximize />
-          </RailButton>
-        ) : null}
       </div>
       {view.foldingControls}
     </aside>
   );
 }
 
+const POPUP_SIDE = { right: "left", top: "bottom", bottom: "top" } as const;
+
+const ARROW_POSITIONS: Readonly<Record<string, DeviceRailPosition>> = {
+  ArrowUp: "top",
+  ArrowRight: "right",
+  ArrowDown: "bottom",
+};
+
 function RailDivider() {
-  return <div aria-hidden className="my-1 h-px w-5 shrink-0 bg-border/70" />;
+  return (
+    <div
+      aria-hidden
+      className="my-1 h-px w-5 shrink-0 bg-border/70 group-data-[orientation=horizontal]/rail:mx-1 group-data-[orientation=horizontal]/rail:my-0 group-data-[orientation=horizontal]/rail:h-5 group-data-[orientation=horizontal]/rail:w-px"
+    />
+  );
 }
 
 function RailButton(props: {
-  tooltipSide: "left" | "bottom";
+  tooltipSide: (typeof POPUP_SIDE)[DeviceRailPosition];
   label: string;
   description?: string | undefined;
   disabled?: boolean;

@@ -9,7 +9,7 @@ import { Button } from "~/components/ui/button";
 import { renewDeviceHubAccess, useDeviceHubAccess } from "~/state/device";
 import { resolveDeviceShape } from "@t3tools/client-runtime/device/shape-profile";
 import { deviceKeyboard, deviceModel } from "./deviceModels";
-import { fitDeviceFrame } from "./deviceFrameLayout";
+import { fitDeviceFrame, useDeviceRailPosition } from "./deviceFrameLayout";
 import { DeviceDuoViewport } from "./DeviceDuoViewport";
 import { DeviceDuoControls } from "./DeviceDuoControls";
 import { DeviceAndroidFoldControls } from "./DeviceAndroidFoldControls";
@@ -163,6 +163,7 @@ export function DeviceStreamView(props: {
     !mjpegUrl &&
     !props.axOverlay &&
     (!isDuo || screen?.supportsHingeAngle === true);
+  const [railPosition] = useDeviceRailPosition();
   const controlsInset = props.renderControls && !showPhone ? CONTROLS_RAIL_WIDTH : 0;
 
   // Fit the frame in both dimensions; pinned CSS height plus a width clamp distorts aspect-ratio.
@@ -180,7 +181,10 @@ export function DeviceStreamView(props: {
     update();
     return observeResize(element, update);
   };
-  const frame = fitDeviceFrame(aspect, host.width, host.height, controlsInset);
+  const frame = fitDeviceFrame(aspect, host.width, host.height, {
+    x: railPosition === "right" ? controlsInset : 0,
+    y: railPosition === "right" ? 0 : controlsInset,
+  });
 
   const rotation = screenRotation(props.platform, screen);
 
@@ -323,7 +327,7 @@ export function DeviceStreamView(props: {
           "relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden outline-none",
           // Overlay so the ring paints above the stream canvas.
           "after:pointer-events-none after:absolute after:inset-0 after:z-10 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring",
-          controlsInset && "pr-14",
+          controlsInset && { right: "pr-14", top: "pt-14", bottom: "pb-14" }[railPosition],
         )}
         tabIndex={0}
         role="application"

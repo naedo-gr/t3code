@@ -274,6 +274,7 @@ import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrom
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
+import { SidebarPinnedProjects } from "./sidebar/SidebarPinnedProjects";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -1168,7 +1169,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
+  // A swipe over the sidebar lists the next project before it lets go; only a release stores it.
+  const [swipePreviewScopeKeys, setSwipePreviewScopeKeys] = useState<readonly string[] | null>(
+    null,
+  );
   const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+    setSwipePreviewScopeKeys(null);
     clearSelection();
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
@@ -1183,7 +1189,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scopedProjectKeys: chosenScopeProjectKeys,
   } = resolveSidebarProjectScope({
     groups: projectGroups,
-    keys: persistedProjectScopeKeys,
+    keys: swipePreviewScopeKeys ?? persistedProjectScopeKeys,
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
@@ -3631,6 +3637,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultCount={threadSearchResults.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
+            />
+            <SidebarPinnedProjects
+              scopeGroups={scopeGroups}
+              threads={threads}
+              projectScopeKeys={projectScopeKeys}
+              contentRef={sidebarContentRef}
+              onSetProjectScopeKeys={setProjectScopeKeys}
+              onPreviewProjectScopeKeys={setSwipePreviewScopeKeys}
+              onProjectContextMenu={handleProjectFolderContextMenu}
             />
           </SidebarGroup>
         }

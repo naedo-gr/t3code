@@ -587,6 +587,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
+    ...(settings.sidebarProjectSwipeEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSwipeEnabled
+      ? [gt`Swipe between projects`]
+      : []),
     ...(settings.sidebarAutoSettleAfterDays !== DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays
       ? [gt`Auto-settle inactive threads`]
       : []),
@@ -788,6 +791,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
+      sidebarProjectSwipeEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSwipeEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
       sidebarAutoSettleOnMerge: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleOnMerge,
@@ -1041,6 +1045,37 @@ export function GeneralSettingsPanel() {
                 updateSettings({ sidebarWorkingShelfEnabled: Boolean(checked) })
               }
               aria-label={gt`Working section`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("project-swipe")}
+          description={
+            <T>
+              Two-finger swipe left or right over the sidebar to move between All projects and your
+              pinned projects. Turn it off if sideways scrolling switches projects by accident.
+            </T>
+          }
+          resetAction={
+            settings.sidebarProjectSwipeEnabled !==
+            DEFAULT_UNIFIED_SETTINGS.sidebarProjectSwipeEnabled ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset swipe between projects to default`}
+                onClick={() =>
+                  updateSettings({
+                    sidebarProjectSwipeEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSwipeEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.sidebarProjectSwipeEnabled}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarProjectSwipeEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Swipe between projects`}
             />
           }
         />

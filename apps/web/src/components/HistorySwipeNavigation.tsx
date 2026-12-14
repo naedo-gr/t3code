@@ -44,7 +44,7 @@ function readMainContentBounds(): SwipeBounds {
 }
 
 // `event.target` stops at a shadow host; the composed path also reaches scrollers inside it.
-function hasHorizontalScroller(path: readonly EventTarget[]): boolean {
+export function hasHorizontalScroller(path: readonly EventTarget[]): boolean {
   for (const element of path) {
     if (!(element instanceof Element) || element.scrollWidth <= element.clientWidth) continue;
     const { overflowX } = getComputedStyle(element);
@@ -54,7 +54,7 @@ function hasHorizontalScroller(path: readonly EventTarget[]): boolean {
   return false;
 }
 
-function isVerticalScroll(travelX: number, travelY: number): boolean {
+export function isVerticalScroll(travelX: number, travelY: number): boolean {
   return (
     travelX + travelY >= SWIPE_DOMINANCE_DISTANCE && travelX <= SWIPE_HORIZONTAL_DOMINANCE * travelY
   );
@@ -73,7 +73,7 @@ function lockSwipeAxis(
       (node) =>
         node instanceof Element &&
         node.matches(
-          '[role="dialog"], [role="alertdialog"], [data-preview-panel-mode], [data-preview-viewport], [data-server-browser-surface]',
+          '[role="dialog"], [role="alertdialog"], [data-preview-panel-mode], [data-preview-viewport], [data-server-browser-surface], [data-project-swipe]',
         ),
     )
   ) {

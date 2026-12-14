@@ -28,6 +28,7 @@ import {
   KeyRoundIcon,
   MicIcon,
   PaletteIcon,
+  ScrollTextIcon,
   SearchIcon,
   ServerIcon,
   Settings2Icon,
@@ -124,6 +125,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/maintenance": WrenchIcon,
   "/settings/labs": FlaskConicalIcon,
   "/settings/about": InfoIcon,
+  "/settings/changelog": ScrollTextIcon,
   "/settings/archived": ArchiveIcon,
 };
 

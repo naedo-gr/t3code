@@ -144,10 +144,12 @@ export function PullRequestRowLines({
 export function PullRequestRowAuthor({
   actor,
   className,
+  avatarClassName,
   labelClassName,
 }: {
   actor: PullRequestActor | null;
   className?: string;
+  avatarClassName?: string;
   labelClassName?: string;
 }) {
   const login = actor?.login ?? "ghost";
@@ -156,7 +158,7 @@ export function PullRequestRowAuthor({
       render={<span className={cn("inline-flex min-w-0 items-center gap-1", className)} />}
       label={actor?.name && actor.name !== login ? `${actor.name} (@${login})` : login}
     >
-      <PullRequestActorAvatar actor={actor} className="size-3.5" />
+      <PullRequestActorAvatar actor={actor} className={cn("size-3.5", avatarClassName)} />
       <span className={cn("truncate", labelClassName)}>{login}</span>
     </SharedTooltipTrigger>
   );
