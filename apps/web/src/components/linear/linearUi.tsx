@@ -2,7 +2,7 @@ import type { ScopedProjectRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import { SquarePenIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
@@ -144,6 +144,27 @@ export function StartThreadItems({
         </MenuSubPopup>
       </MenuSub>
     </>
+  );
+}
+
+/** Plays a quick swap when `value` changes, not when the row first appears. */
+export function Swap({
+  value,
+  className,
+  children,
+}: {
+  value: string | number;
+  className?: string;
+  children: ReactNode;
+}) {
+  const [initial] = useState(value);
+  return (
+    <span
+      key={value}
+      className={cn("flex", className, value !== initial && "motion-safe:animate-swap-in")}
+    >
+      {children}
+    </span>
   );
 }
 

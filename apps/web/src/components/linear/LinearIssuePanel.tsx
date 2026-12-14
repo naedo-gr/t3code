@@ -28,6 +28,7 @@ import {
   PriorityIcon,
   StartThreadItems,
   StatusIcon,
+  Swap,
   shortDate,
   usePriorities,
 } from "./linearUi";
@@ -91,8 +92,23 @@ export function LinearIssuePanel({
   const shown = detail?.issue.identifier === identifier ? detail : null;
   if (shown === null) {
     return (
-      <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
-        {error ? <span className="text-destructive">{error}</span> : <Spinner className="size-5" />}
+      <div className="flex h-full flex-col gap-4 px-5 py-14 text-sm">
+        {error ? (
+          <span className="text-destructive">{error}</span>
+        ) : (
+          // Static on purpose: a looping shimmer repaints every frame while Linear answers.
+          <div aria-hidden className="flex flex-col gap-4">
+            <span className="h-4 w-3/4 rounded bg-foreground/6" />
+            {[40, 32, 48, 36].map((width) => (
+              <span key={width} className="flex items-center gap-6">
+                <span className="h-2.5 w-16 rounded bg-foreground/6" />
+                <span className="h-2.5 rounded bg-foreground/6" style={{ width: `${width}%` }} />
+              </span>
+            ))}
+            <span className="mt-2 h-2.5 w-full rounded bg-foreground/6" />
+            <span className="h-2.5 w-5/6 rounded bg-foreground/6" />
+          </div>
+        )}
       </div>
     );
   }
@@ -180,7 +196,7 @@ export function LinearIssuePanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-5 px-5 py-4">
+        <div className="flex flex-col gap-5 px-5 py-4 motion-safe:animate-reveal">
           {shown.parent ? (
             <button
               type="button"
@@ -205,10 +221,10 @@ export function LinearIssuePanel({
                 wide
                 label={gt`Status`}
                 trigger={
-                  <>
+                  <Swap value={issue.state.id} className="min-w-0 items-center gap-2">
                     <StatusIcon state={issue.state} />
                     <span className="truncate">{issue.state.name}</span>
-                  </>
+                  </Swap>
                 }
                 items={orderStates(team?.states ?? [issue.state]).map((state) => ({
                   key: state.id,
@@ -224,12 +240,12 @@ export function LinearIssuePanel({
                 wide
                 label={gt`Priority`}
                 trigger={
-                  <>
+                  <Swap value={issue.priority} className="min-w-0 items-center gap-2">
                     <PriorityIcon priority={issue.priority} />
                     <span className="truncate">
                       {priorities.find((priority) => priority.value === issue.priority)?.label}
                     </span>
-                  </>
+                  </Swap>
                 }
                 items={priorities.map((priority) => ({
                   key: String(priority.value),
@@ -246,10 +262,10 @@ export function LinearIssuePanel({
                 wide
                 label={gt`Assignee`}
                 trigger={
-                  <>
+                  <Swap value={issue.assignee?.id ?? ""} className="min-w-0 items-center gap-2">
                     <Avatar user={issue.assignee} />
                     <span className="truncate">{issue.assignee?.name ?? gt`Unassigned`}</span>
-                  </>
+                  </Swap>
                 }
                 items={[
                   {
@@ -396,7 +412,10 @@ export function LinearIssuePanel({
           <Section title={gt`Activity`}>
             <div className="flex flex-col gap-3">
               {shown.comments.map((entry) => (
-                <article key={entry.id} className="rounded-lg border bg-card px-3 py-2.5">
+                <article
+                  key={entry.id}
+                  className="rounded-lg border bg-card px-3 py-2.5 motion-safe:animate-step-in"
+                >
                   <header className="mb-1.5 flex items-center gap-2 text-xs">
                     <Avatar user={{ id: entry.id, displayName: "", ...entry.author }} />
                     <span className="font-medium">{entry.author.name}</span>

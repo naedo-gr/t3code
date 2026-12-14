@@ -81,6 +81,7 @@ import {
   PullRequestChip,
   StartThreadItems,
   StatusIcon,
+  Swap,
   shortDate,
   usePriorities,
 } from "./linearUi";
@@ -497,18 +498,28 @@ export function LinearCyclePage() {
           </WorkspacePageHeader>
 
           <div className="flex items-center gap-1 border-b px-(--workspace-gutter-start) pb-2">
-            <CycleTab
-              active={which === "current"}
-              label={gt`Current`}
-              cycle={team?.current ?? null}
-              onClick={() => setWhich("current")}
-            />
-            <CycleTab
-              active={which === "next"}
-              label={gt`Next`}
-              cycle={team?.next ?? null}
-              onClick={() => setWhich("next")}
-            />
+            {/* Equal columns let the highlight slide by its own width, without measuring. */}
+            <div className="relative inline-grid grid-cols-2">
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute inset-y-0 left-0 w-1/2 rounded-md bg-foreground/8 transition-transform duration-250 ease-drawer motion-reduce:transition-none",
+                  which === "next" && "translate-x-full",
+                )}
+              />
+              <CycleTab
+                active={which === "current"}
+                label={gt`Current`}
+                cycle={team?.current ?? null}
+                onClick={() => setWhich("current")}
+              />
+              <CycleTab
+                active={which === "next"}
+                label={gt`Next`}
+                cycle={team?.next ?? null}
+                onClick={() => setWhich("next")}
+              />
+            </div>
             <div className="min-w-0 flex-1" />
             {shown ? (
               <span className="text-xs text-muted-foreground tabular-nums">
@@ -529,53 +540,64 @@ export function LinearCyclePage() {
                 <T>No issues in this cycle yet.</T>
               </p>
             ) : null}
-            {team
-              ? groups.map((group) => {
-                  const finished =
-                    group.state.type === "completed" || group.state.type === "canceled";
-                  const open = finished === toggled.has(group.state.id);
-                  return (
-                    <section key={group.state.id}>
-                      <button
-                        type="button"
-                        className="sticky top-0 z-10 flex w-full items-center gap-2 border-b bg-muted/60 px-4 py-1.5 text-left text-sm font-medium backdrop-blur hover:bg-muted"
-                        aria-expanded={open}
-                        onClick={() =>
-                          setToggled((current) => {
-                            const next = new Set(current);
-                            if (!next.delete(group.state.id)) next.add(group.state.id);
-                            return next;
-                          })
-                        }
-                      >
-                        <ChevronRightIcon
-                          aria-hidden
-                          className={cn("size-3.5 text-muted-foreground", open && "rotate-90")}
-                        />
-                        <StatusIcon state={group.state} />
-                        {group.state.name}
-                        <span className="text-muted-foreground tabular-nums">{group.count}</span>
-                      </button>
-                      {open
-                        ? group.rows.map((row) => (
-                            <IssueRow
-                              key={`${group.state.id}:${row.issue.id}`}
-                              issue={row.issue}
-                              depth={row.depth}
-                              context={row.context}
-                              team={team}
-                              apiKey={key}
-                              workspaceId={workspaceId}
-                              selected={openKey === row.issue.identifier}
-                              onOpen={() => openIssue(row.issue)}
-                              onChange={change}
-                            />
-                          ))
-                        : null}
-                    </section>
-                  );
-                })
-              : null}
+            {loading && !shown ? <ListSkeleton /> : null}
+            <div
+              key={`${workspaceId}:${shown?.cycleId ?? ""}`}
+              className="motion-safe:animate-reveal"
+            >
+              {team
+                ? groups.map((group) => {
+                    const finished =
+                      group.state.type === "completed" || group.state.type === "canceled";
+                    const open = finished === toggled.has(group.state.id);
+                    return (
+                      <section key={group.state.id}>
+                        <button
+                          type="button"
+                          className="sticky top-0 z-10 flex w-full items-center gap-2 border-b bg-muted/60 px-4 py-1.5 text-left text-sm font-medium backdrop-blur hover:bg-muted"
+                          aria-expanded={open}
+                          onClick={() =>
+                            setToggled((current) => {
+                              const next = new Set(current);
+                              if (!next.delete(group.state.id)) next.add(group.state.id);
+                              return next;
+                            })
+                          }
+                        >
+                          <ChevronRightIcon
+                            aria-hidden
+                            className={cn(
+                              "size-3.5 text-muted-foreground transition-transform duration-150 ease-drawer motion-reduce:transition-none",
+                              open && "rotate-90",
+                            )}
+                          />
+                          <StatusIcon state={group.state} />
+                          {group.state.name}
+                          <span className="text-muted-foreground tabular-nums">{group.count}</span>
+                        </button>
+                        {open ? (
+                          <div className="motion-safe:animate-step-in">
+                            {group.rows.map((row) => (
+                              <IssueRow
+                                key={`${group.state.id}:${row.issue.id}`}
+                                issue={row.issue}
+                                depth={row.depth}
+                                context={row.context}
+                                team={team}
+                                apiKey={key}
+                                workspaceId={workspaceId}
+                                selected={openKey === row.issue.identifier}
+                                onOpen={() => openIssue(row.issue)}
+                                onChange={change}
+                              />
+                            ))}
+                          </div>
+                        ) : null}
+                      </section>
+                    );
+                  })
+                : null}
+            </div>
           </div>
         </div>
 
@@ -739,6 +761,22 @@ function LinearKeyForm({
   );
 }
 
+// Static on purpose: a looping shimmer repaints every frame for as long as Linear is slow.
+function ListSkeleton() {
+  return (
+    <div aria-hidden className="flex flex-col">
+      {[64, 48, 72, 56, 40, 60].map((width) => (
+        <div key={width} className="flex h-10 items-center gap-3 border-b border-border/50 px-4">
+          <span className="size-4 rounded bg-foreground/6" />
+          <span className="h-2.5 w-12 rounded bg-foreground/6" />
+          <span className="size-4 rounded-full bg-foreground/6" />
+          <span className="h-2.5 rounded bg-foreground/6" style={{ width: `${width}%` }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CycleTab({
   active,
   label,
@@ -757,13 +795,13 @@ function CycleTab({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "flex items-center gap-2 rounded-md px-2.5 py-1 text-sm",
-        active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60",
+        "relative flex min-w-0 items-center gap-2 rounded-md px-2.5 py-1 text-sm transition-colors duration-150 hover:duration-0",
+        active ? "text-foreground" : "text-muted-foreground hover:bg-foreground/4",
       )}
     >
       <span className="font-medium">{label}</span>
       {cycle ? (
-        <span className="text-xs text-muted-foreground">
+        <span className="truncate text-xs text-muted-foreground">
           {cycle.name ?? gt`Cycle ${{ number: cycle.number }}`} · {shortDate(cycle.startsAt)} –{" "}
           {shortDate(cycle.endsAt)}
         </span>
@@ -805,7 +843,7 @@ function IssueRow({
   return (
     <div
       className={cn(
-        "group flex h-10 cursor-default items-center gap-2 border-b border-border/50 pr-3 text-sm",
+        "group flex h-10 cursor-default items-center gap-2 border-b border-border/50 pr-3 text-sm transition-colors duration-150 hover:duration-0",
         selected ? "bg-foreground/10" : "hover:bg-foreground/6",
         context && "text-muted-foreground",
       )}
@@ -814,7 +852,11 @@ function IssueRow({
     >
       <PickMenu
         label={gt`Priority`}
-        trigger={<PriorityIcon priority={issue.priority} />}
+        trigger={
+          <Swap value={issue.priority}>
+            <PriorityIcon priority={issue.priority} />
+          </Swap>
+        }
         items={priorities.map((priority) => ({
           key: String(priority.value),
           label: priority.label,
@@ -829,7 +871,11 @@ function IssueRow({
       </span>
       <PickMenu
         label={gt`Status`}
-        trigger={<StatusIcon state={issue.state} />}
+        trigger={
+          <Swap value={issue.state.id}>
+            <StatusIcon state={issue.state} />
+          </Swap>
+        }
         items={orderStates(team.states).map((state) => ({
           key: state.id,
           label: state.name,
@@ -869,7 +915,11 @@ function IssueRow({
       ) : null}
       <PickMenu
         label={gt`Assignee`}
-        trigger={<Avatar user={issue.assignee} />}
+        trigger={
+          <Swap value={issue.assignee?.id ?? ""}>
+            <Avatar user={issue.assignee} />
+          </Swap>
+        }
         items={[
           {
             key: "none",
