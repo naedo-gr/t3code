@@ -158,6 +158,10 @@ export const ISSUES_PANEL_REF = scopeThreadRef(
   ThreadId.make("issues-panel"),
 );
 
+/** The Linear page's panel, one per workspace so their issue tabs never mix. */
+export const linearPanelRef = (workspaceId: string) =>
+  scopeThreadRef(EnvironmentId.make("linear-panel"), ThreadId.make(`${workspaceId}:linear-panel`));
+
 /**
  * The pull-request, issues and workflows pages' shared panels are session
  * state: reopening the app should show the list, not last session's tabs and detail fetches.
@@ -165,7 +169,8 @@ export const ISSUES_PANEL_REF = scopeThreadRef(
 const isPullRequestsPanelKey = (threadKey: string) =>
   threadKey.endsWith(":pull-requests-panel") ||
   threadKey.endsWith(":issues-panel") ||
-  threadKey.endsWith(":workflows-panel");
+  threadKey.endsWith(":workflows-panel") ||
+  threadKey.endsWith(":linear-panel");
 
 export interface ThreadRightPanelState {
   isOpen: boolean;

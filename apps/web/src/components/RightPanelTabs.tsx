@@ -96,7 +96,7 @@ import {
 import { readLocalApi } from "~/localApi";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { Button } from "~/components/ui/button";
-import { AndroidIcon, AppleIcon } from "~/components/Icons";
+import { AndroidIcon, AppleIcon, LinearIcon } from "~/components/Icons";
 import { Kbd } from "~/components/ui/kbd";
 import {
   Menu,
@@ -895,10 +895,12 @@ function IssueSurfaceIcon({
   surface: Extract<RightPanelSurface, { kind: "issue" }>;
   environmentId: EnvironmentId | null;
 }) {
+  // The Linear page reads its issues straight from Linear, not through a server.
+  const direct = surface.tracker === "linear-direct";
   const resolvedEnvironmentId =
     (surface.environmentId as EnvironmentId | undefined) ?? environmentId;
   const detail = useEnvironmentQuery(
-    resolvedEnvironmentId === null
+    direct || resolvedEnvironmentId === null
       ? null
       : issueEnvironment.detail({
           environmentId: resolvedEnvironmentId,
@@ -911,6 +913,7 @@ function IssueSurfaceIcon({
           },
         }),
   ).data;
+  if (direct) return <LinearIcon aria-hidden className="size-3 shrink-0" />;
   if (detail === null) return <CircleDotIcon className="size-3 shrink-0" />;
   const presentation = issueStatePresentation(detail.state);
   return (
