@@ -1,14 +1,22 @@
+import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ScopedProjectRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
-import { SquarePenIcon } from "lucide-react";
+import {
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  LaptopIcon,
+  MoreHorizontalIcon,
+  RepeatIcon,
+  SquarePenIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
-import { useProjects } from "~/state/entities";
-import { useEnvironments } from "~/state/environments";
+import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
 
 import { ProjectFavicon } from "../ProjectFavicon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -25,7 +33,8 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../ui/menu";
-import { loadDescription } from "./linearApi";
+import { Button } from "../ui/button";
+import { loadDescription, type LinearIssueUpdate, type LinearTeam } from "./linearApi";
 import type { LinearIssue, LinearState, LinearUser } from "./linearCycle.logic";
 
 export function usePriorities() {
@@ -41,7 +50,10 @@ export function usePriorities() {
 
 const folderOf = (root: string) => root.split(/[\\/]/).filter(Boolean).slice(-2).join("/");
 
-/** "Start thread in <last project>" plus every project, told apart by machine and folder. */
+/**
+ * "Start thread in <last project>" plus every project as the sidebar groups them. A project that
+ * lives on several machines or checkouts opens a second level to pick one.
+ */
 export function StartThreadItems({
   issue,
   apiKey,
@@ -53,39 +65,35 @@ export function StartThreadItems({
 }) {
   const gt = useGT();
   const newThread = useNewThreadHandler();
-  const { environments } = useEnvironments();
-  const projects = useProjects()
-    .filter((project) => !project.archivedAt && !project.isScratch)
-    .toSorted((a, b) => a.title.localeCompare(b.title));
+  const groups = useSidebarProjectGroups().filter((group) => !group.archived && !group.isScratch);
   const [lastProject, setLastProject] = useLocalStorage(
     `t3code:linear-thread-project:${workspaceId}`,
     "",
     Schema.String,
   );
-  const keyOf = (project: (typeof projects)[number]) => `${project.environmentId}:${project.id}`;
-  const last = projects.find((project) => keyOf(project) === lastProject);
+  type Group = (typeof groups)[number];
+  type Member = Group["memberProjects"][number];
+  const keyOf = (member: Member) => `${member.environmentId}:${member.id}`;
+  const lastGroup = groups.find((group) =>
+    group.memberProjects.some((member) => keyOf(member) === lastProject),
+  );
+  const lastMember = lastGroup?.memberProjects.find((member) => keyOf(member) === lastProject);
 
-  const titleCounts = new Map<string, number>();
-  for (const project of projects) {
-    titleCounts.set(project.title, (titleCounts.get(project.title) ?? 0) + 1);
-  }
-  const detailOf = (project: (typeof projects)[number]) =>
-    [
-      environments.length > 1
-        ? environments.find((environment) => environment.environmentId === project.environmentId)
-            ?.label
-        : undefined,
-      (titleCounts.get(project.title) ?? 0) > 1 ? folderOf(project.workspaceRoot) : undefined,
-    ]
-      .filter(Boolean)
-      .join(" · ");
+  // Where a checkout lives: the machine, plus the folder when one machine holds several.
+  const placeOf = (group: Group, member: Member) => {
+    const machine = member.environmentLabel ?? gt`This device`;
+    const sameMachine = group.memberProjects.filter(
+      (other) => other.environmentId === member.environmentId,
+    );
+    return { machine, folder: sameMachine.length > 1 ? folderOf(member.workspaceRoot) : null };
+  };
 
-  const startThread = async (project: (typeof projects)[number]) => {
+  const startThread = async (member: Member) => {
     const projectRef: ScopedProjectRef = {
-      environmentId: project.environmentId,
-      projectId: project.id,
+      environmentId: member.environmentId,
+      projectId: member.id,
     };
-    setLastProject(keyOf(project));
+    setLastProject(keyOf(member));
     const description = await loadDescription(apiKey, issue.id).catch(() => "");
     const prompt = [
       `Work on Linear issue ${issue.identifier}: ${issue.title}`,
@@ -97,29 +105,76 @@ export function StartThreadItems({
     await newThread(projectRef, { prompt });
   };
 
-  const item = (project: (typeof projects)[number]) => (
-    <MenuItem key={keyOf(project)} onClick={() => void startThread(project)}>
-      <ProjectFavicon project={project} className="size-4" />
-      <span className="truncate">{project.title}</span>
-      {detailOf(project) ? <MenuItemDetail>{detailOf(project)}</MenuItemDetail> : null}
-    </MenuItem>
+  const icon = (group: Group) => (
+    <ProjectFavicon
+      project={group}
+      fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
+      className="size-4"
+    />
   );
-  const pinned = projects.filter((project) => project.pinnedAt);
-  const rest = projects.filter((project) => !project.pinnedAt);
+  const entry = (group: Group) => {
+    const [only] = group.memberProjects;
+    if (group.memberProjects.length === 1 && only) {
+      return (
+        <MenuItem key={group.projectKey} onClick={() => void startThread(only)}>
+          {icon(group)}
+          <span className="truncate">{group.displayName}</span>
+        </MenuItem>
+      );
+    }
+    return (
+      <MenuSub key={group.projectKey}>
+        <MenuSubTrigger>
+          {icon(group)}
+          <span className="truncate">{group.displayName}</span>
+          <MenuItemDetail>{group.memberProjects.length}</MenuItemDetail>
+        </MenuSubTrigger>
+        <MenuSubPopup>
+          <MenuGroup>
+            <MenuGroupLabel>{gt`Start ${{ project: group.displayName }} on`}</MenuGroupLabel>
+            {group.memberProjects.map((member) => {
+              const place = placeOf(group, member);
+              return (
+                <MenuItem key={keyOf(member)} onClick={() => void startThread(member)}>
+                  <LaptopIcon />
+                  <span className="truncate">{place.machine}</span>
+                  {place.folder ? <MenuItemDetail>{place.folder}</MenuItemDetail> : null}
+                  {keyOf(member) === lastProject ? (
+                    <MenuItemDetail>
+                      <CheckIcon aria-hidden className="size-4" />
+                    </MenuItemDetail>
+                  ) : null}
+                </MenuItem>
+              );
+            })}
+          </MenuGroup>
+        </MenuSubPopup>
+      </MenuSub>
+    );
+  };
+  const pinned = groups.filter((group) => group.pinned);
+  const rest = groups
+    .filter((group) => !group.pinned)
+    .toSorted((a, b) => a.displayName.localeCompare(b.displayName));
+  const lastPlace = lastGroup && lastMember ? placeOf(lastGroup, lastMember) : null;
 
   return (
     <>
-      {last ? (
-        <MenuItem onClick={() => void startThread(last)}>
+      {lastGroup && lastMember && lastPlace ? (
+        <MenuItem onClick={() => void startThread(lastMember)}>
           <SquarePenIcon />
-          {gt`Start thread in ${{ project: last.title }}`}
-          {detailOf(last) ? <MenuItemDetail>{detailOf(last)}</MenuItemDetail> : null}
+          {gt`Start thread in ${{ project: lastGroup.displayName }}`}
+          {lastGroup.memberProjects.length > 1 ? (
+            <MenuItemDetail>
+              {lastPlace.folder ? `${lastPlace.machine} · ${lastPlace.folder}` : lastPlace.machine}
+            </MenuItemDetail>
+          ) : null}
         </MenuItem>
       ) : null}
       <MenuSub>
         <MenuSubTrigger>
           <SquarePenIcon />
-          {last ? <T>Start thread in another project</T> : <T>Start thread in…</T>}
+          {lastGroup ? <T>Start thread in another project</T> : <T>Start thread in…</T>}
         </MenuSubTrigger>
         <MenuSubPopup className="max-h-96">
           {pinned.length > 0 ? (
@@ -127,7 +182,7 @@ export function StartThreadItems({
               <MenuGroupLabel>
                 <T>Pinned</T>
               </MenuGroupLabel>
-              {pinned.map(item)}
+              {pinned.map(entry)}
             </MenuGroup>
           ) : null}
           {pinned.length > 0 && rest.length > 0 ? <MenuSeparator /> : null}
@@ -138,7 +193,7 @@ export function StartThreadItems({
                   <T>All projects</T>
                 </MenuGroupLabel>
               ) : null}
-              {rest.map(item)}
+              {rest.map(entry)}
             </MenuGroup>
           ) : null}
         </MenuSubPopup>
@@ -368,5 +423,73 @@ export function ProgressRing({ done, total }: { done: number; total: number }) {
         className="stroke-primary"
       />
     </svg>
+  );
+}
+
+export function IssueActions({
+  issue,
+  team,
+  apiKey,
+  workspaceId,
+  onChange,
+}: {
+  issue: LinearIssue;
+  team: LinearTeam;
+  apiKey: string;
+  workspaceId: string;
+  onChange: (issue: LinearIssue, input: LinearIssueUpdate, patch: Partial<LinearIssue>) => void;
+}) {
+  const gt = useGT();
+  const moves = [
+    { key: "current", label: gt`Current cycle`, cycle: team.current },
+    { key: "next", label: gt`Next cycle`, cycle: team.next },
+  ].filter((move) => move.cycle !== null && move.cycle.id !== issue.cycleId);
+
+  return (
+    <Menu>
+      <span className="opacity-0 group-hover:opacity-100 has-data-popup-open:opacity-100">
+        <MenuTrigger
+          render={
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              aria-label={gt`Actions for ${{ issue: issue.identifier }}`}
+            />
+          }
+        >
+          <MoreHorizontalIcon />
+        </MenuTrigger>
+      </span>
+      <MenuPopup align="end">
+        <StartThreadItems issue={issue} apiKey={apiKey} workspaceId={workspaceId} />
+        <MenuSeparator />
+        {moves.map((move) => (
+          <MenuItem
+            key={move.key}
+            onClick={() =>
+              onChange(issue, { cycleId: move.cycle!.id }, { cycleId: move.cycle!.id })
+            }
+          >
+            <RepeatIcon />
+            {gt`Move to ${{ cycle: move.label }}`}
+          </MenuItem>
+        ))}
+        {issue.cycleId !== null ? (
+          <MenuItem onClick={() => onChange(issue, { cycleId: null }, { cycleId: null })}>
+            <RepeatIcon />
+            <T>Remove from cycle</T>
+          </MenuItem>
+        ) : null}
+        <MenuSeparator />
+        <MenuItem render={<a href={issue.url} target="_blank" rel="noreferrer" />}>
+          <ExternalLinkIcon />
+          <T>Open in Linear</T>
+        </MenuItem>
+        <MenuItem onClick={() => void navigator.clipboard.writeText(issue.identifier)}>
+          <CopyIcon />
+          <T>Copy ID</T>
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }

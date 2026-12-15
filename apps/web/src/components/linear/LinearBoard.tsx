@@ -1,0 +1,316 @@
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  pointerWithin,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DropAnimation,
+} from "@dnd-kit/core";
+import { useGT } from "gt-react";
+import { useState, type MouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+import { cn } from "~/lib/utils";
+
+import type { LinearIssueUpdate, LinearTeam } from "./linearApi";
+import { boardColumns, orderStates, type LinearIssue } from "./linearCycle.logic";
+import {
+  Avatar,
+  Chip,
+  IssueActions,
+  PickMenu,
+  PriorityIcon,
+  ProgressRing,
+  PullRequestChip,
+  StatusIcon,
+  Swap,
+  shortDate,
+  usePriorities,
+} from "./linearUi";
+
+type Change = (issue: LinearIssue, input: LinearIssueUpdate, patch: Partial<LinearIssue>) => void;
+
+// The overlay settles into the card's new column, on the same curve as the app's panels.
+const DROP_ANIMATION: DropAnimation = {
+  duration: 250,
+  easing: "cubic-bezier(0.32, 0.72, 0, 1)",
+};
+
+export function LinearBoard({
+  issues,
+  ancestors,
+  team,
+  apiKey,
+  workspaceId,
+  openKey,
+  onOpen,
+  onChange,
+}: {
+  issues: ReadonlyArray<LinearIssue>;
+  ancestors: ReadonlyMap<string, LinearIssue>;
+  team: LinearTeam;
+  apiKey: string;
+  workspaceId: string;
+  openKey: string | null;
+  onOpen: (issue: LinearIssue) => void;
+  onChange: Change;
+}) {
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
+  const [dragged, setDragged] = useState<LinearIssue | null>(null);
+  const byId = new Map(ancestors);
+  for (const issue of issues) byId.set(issue.id, issue);
+  const card = (issue: LinearIssue, lifted = false) => (
+    <BoardCard
+      issue={issue}
+      parent={issue.parentId === null ? null : (byId.get(issue.parentId) ?? null)}
+      team={team}
+      apiKey={apiKey}
+      workspaceId={workspaceId}
+      selected={openKey === issue.identifier}
+      lifted={lifted}
+      onOpen={() => onOpen(issue)}
+      onChange={onChange}
+    />
+  );
+
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={pointerWithin}
+      onDragStart={({ active }) =>
+        setDragged(issues.find((issue) => issue.id === active.id) ?? null)
+      }
+      onDragCancel={() => setDragged(null)}
+      onDragEnd={({ active, over }) => {
+        setDragged(null);
+        const issue = issues.find((candidate) => candidate.id === active.id);
+        const state = team.states.find((candidate) => candidate.id === over?.id);
+        if (issue && state && state.id !== issue.state.id) {
+          onChange(issue, { stateId: state.id }, { state });
+        }
+      }}
+    >
+      <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto px-(--workspace-gutter-start) pt-2 pb-4">
+        {boardColumns(issues, team.states).map((column) => (
+          <BoardColumnView
+            key={column.state.id}
+            column={column}
+            dragging={dragged !== null}
+            source={dragged?.state.id === column.state.id}
+          >
+            {column.issues.map((issue) => (
+              <DraggableCard key={issue.id} id={issue.id}>
+                {card(issue)}
+              </DraggableCard>
+            ))}
+          </BoardColumnView>
+        ))}
+      </div>
+      {/* Fixed to the viewport: a transformed or filtered ancestor would offset it. */}
+      {createPortal(
+        <DragOverlay dropAnimation={DROP_ANIMATION} zIndex={100}>
+          {dragged ? card(dragged, true) : null}
+        </DragOverlay>,
+        document.body,
+      )}
+    </DndContext>
+  );
+}
+
+function BoardColumnView({
+  column,
+  dragging,
+  source,
+  children,
+}: {
+  column: ReturnType<typeof boardColumns>[number];
+  dragging: boolean;
+  source: boolean;
+  children: ReactNode;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: column.state.id });
+  const target = isOver && !source;
+  return (
+    <section
+      ref={setNodeRef}
+      className={cn(
+        "flex w-72 shrink-0 flex-col rounded-lg transition-colors duration-150",
+        target ? "bg-foreground/8" : "bg-muted/40",
+        dragging && !target && !source && "bg-muted/25",
+      )}
+    >
+      <header className="flex items-center gap-2 px-3 pt-2.5 pb-2 text-sm font-medium">
+        <StatusIcon state={column.state} />
+        <span className="truncate">{column.state.name}</span>
+        <Swap value={column.issues.length} className="text-muted-foreground tabular-nums">
+          {column.issues.length}
+        </Swap>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pb-1.5">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function DraggableCard({ id, children }: { id: string; children: ReactNode }) {
+  // Pointer only: the card's status menu is the keyboard way to move it.
+  const { setNodeRef, listeners, isDragging } = useDraggable({ id });
+  return (
+    <div
+      ref={setNodeRef}
+      {...listeners}
+      className={cn("transition-opacity duration-150", isDragging && "opacity-30")}
+    >
+      {children}
+    </div>
+  );
+}
+
+function BoardCard({
+  issue,
+  parent,
+  team,
+  apiKey,
+  workspaceId,
+  selected,
+  lifted,
+  onOpen,
+  onChange,
+}: {
+  issue: LinearIssue;
+  parent: LinearIssue | null;
+  team: LinearTeam;
+  apiKey: string;
+  workspaceId: string;
+  selected: boolean;
+  lifted: boolean;
+  onOpen: () => void;
+  onChange: Change;
+}) {
+  const gt = useGT();
+  const priorities = usePriorities();
+  const openFromCard = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    if (!event.currentTarget.contains(target) || target.closest("button, a")) return;
+    onOpen();
+  };
+  return (
+    <div
+      className={cn(
+        "group flex cursor-default flex-col gap-2 rounded-md border bg-card p-2.5 text-sm transition-colors duration-150 hover:duration-0",
+        selected ? "border-foreground/25 bg-foreground/6" : "hover:border-foreground/15",
+        lifted && "scale-103 cursor-grabbing shadow-lg motion-safe:animate-lift",
+      )}
+      onClick={openFromCard}
+    >
+      <div className="flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+        <span className="shrink-0 tabular-nums">{issue.identifier}</span>
+        {parent ? <span className="min-w-0 truncate">› {parent.title}</span> : null}
+        <span className="min-w-0 flex-1" />
+        <IssueActions
+          issue={issue}
+          team={team}
+          apiKey={apiKey}
+          workspaceId={workspaceId}
+          onChange={onChange}
+        />
+        <PickMenu
+          label={gt`Assignee`}
+          trigger={
+            <Swap value={issue.assignee?.id ?? ""}>
+              <Avatar user={issue.assignee} />
+            </Swap>
+          }
+          items={[
+            {
+              key: "none",
+              label: gt`Unassigned`,
+              icon: <Avatar user={null} />,
+              current: issue.assignee === null,
+              onSelect: () => onChange(issue, { assigneeId: null }, { assignee: null }),
+            },
+            ...team.members.map((member) => ({
+              key: member.id,
+              label: member.name,
+              icon: <Avatar user={member} />,
+              current: member.id === issue.assignee?.id,
+              onSelect: () => onChange(issue, { assigneeId: member.id }, { assignee: member }),
+            })),
+          ]}
+        />
+      </div>
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="flex h-5 items-center">
+          <PickMenu
+            label={gt`Status`}
+            trigger={
+              <Swap value={issue.state.id}>
+                <StatusIcon state={issue.state} />
+              </Swap>
+            }
+            items={orderStates(team.states).map((state) => ({
+              key: state.id,
+              label: state.name,
+              icon: <StatusIcon state={state} />,
+              current: state.id === issue.state.id,
+              onSelect: () => onChange(issue, { stateId: state.id }, { state }),
+            }))}
+          />
+        </span>
+        <button
+          type="button"
+          onClick={onOpen}
+          className="line-clamp-2 min-w-0 text-left font-medium outline-none focus-visible:underline"
+        >
+          {issue.title}
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="inline-flex h-5 items-center rounded-md border px-1">
+          <PickMenu
+            label={gt`Priority`}
+            trigger={
+              <Swap value={issue.priority}>
+                <PriorityIcon priority={issue.priority} />
+              </Swap>
+            }
+            items={priorities.map((priority) => ({
+              key: String(priority.value),
+              label: priority.label,
+              icon: <PriorityIcon priority={priority.value} />,
+              current: priority.value === issue.priority,
+              onSelect: () =>
+                onChange(issue, { priority: priority.value }, { priority: priority.value }),
+            }))}
+          />
+        </span>
+        {issue.children.total > 0 ? (
+          <Chip>
+            <ProgressRing done={issue.children.done} total={issue.children.total} />
+            {issue.children.done}/{issue.children.total}
+          </Chip>
+        ) : null}
+        {issue.labels.map((label) => (
+          <Chip key={label.id}>
+            <span className="size-2 rounded-full" style={{ backgroundColor: label.color }} />
+            {label.name}
+          </Chip>
+        ))}
+        {issue.project ? (
+          <Chip>
+            <span className="size-2 rounded-sm" style={{ backgroundColor: issue.project.color }} />
+            {issue.project.name}
+          </Chip>
+        ) : null}
+        <PullRequestChip pullRequests={issue.pullRequests} />
+      </div>
+      <span className="text-xs text-muted-foreground">
+        {gt`Created ${{ date: shortDate(issue.createdAt) }}`}
+      </span>
+    </div>
+  );
+}

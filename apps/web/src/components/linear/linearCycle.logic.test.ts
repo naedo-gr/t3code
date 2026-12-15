@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { groupCycleIssues, type LinearIssue, type LinearState } from "./linearCycle.logic";
+import {
+  boardColumns,
+  groupCycleIssues,
+  type LinearIssue,
+  type LinearState,
+} from "./linearCycle.logic";
 
 const state = (id: string, type: LinearState["type"], position: number): LinearState => ({
   id,
@@ -55,6 +60,26 @@ describe("groupCycleIssues", () => {
     ).toEqual([
       ["In Review", 2, ["GC-62*", "  GC-104*", "    GC-318", "    GC-319"]],
       ["In Progress", 2, ["GC-7", "GC-62*", "  GC-104"]],
+    ]);
+  });
+});
+
+describe("boardColumns", () => {
+  it("orders columns by workflow, keeps empty ones, and hides empty off-list states", () => {
+    const todo = state("Todo", "unstarted", 1);
+    const duplicate = state("Duplicate", "duplicate" as LinearState["type"], 5);
+    const columns = boardColumns(
+      [issue(2, progress, null, 0), issue(1, progress, null, 3), issue(3, progress, null, 1)],
+      [done, review, duplicate, progress, todo],
+    );
+
+    expect(
+      columns.map((column) => [column.state.id, column.issues.map((entry) => entry.id)]),
+    ).toEqual([
+      ["Todo", []],
+      ["In Progress", ["GC-3", "GC-1", "GC-2"]],
+      ["In Review", []],
+      ["Done", []],
     ]);
   });
 });

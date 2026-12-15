@@ -95,6 +95,39 @@ export function orderStates(states: ReadonlyArray<LinearState>): LinearState[] {
   );
 }
 
+const BOARD_ORDER: ReadonlyArray<string> = [
+  "triage",
+  "backlog",
+  "unstarted",
+  "started",
+  "completed",
+  "canceled",
+];
+
+export interface BoardColumn {
+  readonly state: LinearState;
+  readonly issues: ReadonlyArray<LinearIssue>;
+}
+
+/**
+ * The board's columns in workflow order, empty ones included so a card can be dropped there.
+ * States outside Linear's documented types, such as "duplicate", show only while they hold issues.
+ */
+export function boardColumns(
+  issues: ReadonlyArray<LinearIssue>,
+  states: ReadonlyArray<LinearState>,
+): BoardColumn[] {
+  const rank = (type: string) =>
+    BOARD_ORDER.includes(type) ? BOARD_ORDER.indexOf(type) : BOARD_ORDER.length;
+  return states
+    .toSorted((a, b) => rank(a.type) - rank(b.type) || a.position - b.position)
+    .map((state) => ({
+      state,
+      issues: issues.filter((issue) => issue.state.id === state.id).toSorted(compareIssues),
+    }))
+    .filter((column) => BOARD_ORDER.includes(column.state.type) || column.issues.length > 0);
+}
+
 /**
  * One group per status the cycle's issues are in. Each issue sits under its parents, which show
  * for context when they belong to another status or to no cycle at all.

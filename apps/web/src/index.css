@@ -252,6 +252,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   /* Content arriving in place (a loaded list, a panel) and a value swapping in its slot. */
   --animate-reveal: reveal 400ms var(--ease-drawer);
   --animate-swap-in: swap-in 250ms ease-in-out;
+  --animate-lift: lift 200ms var(--ease-drawer);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -378,6 +379,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       filter: blur(2px);
     }
   }
+  @keyframes lift {
+    from {
+      scale: 1;
+      box-shadow: none;
+    }
+  }
+
   @keyframes swap-in {
     from {
       opacity: 0;

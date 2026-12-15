@@ -5,15 +5,21 @@ import {
   CheckIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
-  CopyIcon,
-  ExternalLinkIcon,
+  KanbanIcon,
+  ListIcon,
   MoreHorizontalIcon,
   PlusIcon,
   RefreshCwIcon,
-  RepeatIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useEffect, useEffectEvent, useRef, useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
@@ -71,15 +77,16 @@ import {
   type LinearWorkspaceInfo,
 } from "./linearApi";
 import { groupCycleIssues, orderStates, type LinearIssue } from "./linearCycle.logic";
+import { LinearBoard } from "./LinearBoard";
 import { LinearIssuePanel, type LinearIssueLink } from "./LinearIssuePanel";
 import {
   Avatar,
   Chip,
+  IssueActions,
   PickMenu,
   PriorityIcon,
   ProgressRing,
   PullRequestChip,
-  StartThreadItems,
   StatusIcon,
   Swap,
   shortDate,
@@ -113,6 +120,7 @@ const Workspaces = Schema.Array(
   }),
 );
 const CycleTabChoice = Schema.Literals(["current", "next"]);
+const ViewChoice = Schema.Literals(["list", "board"]);
 const teamStorage = (workspaceId: string) => `t3code:linear-team:${workspaceId}`;
 
 export function LinearCyclePage() {
@@ -135,6 +143,7 @@ export function LinearCyclePage() {
     "current",
     CycleTabChoice,
   );
+  const [view, setView] = useLocalStorage("t3code:linear-view", "list", ViewChoice);
   const [teamsByWorkspace, setTeamsByWorkspace] = useState<
     Readonly<Record<string, readonly LinearTeam[]>>
   >({});
@@ -521,21 +530,58 @@ export function LinearCyclePage() {
               />
             </div>
             <div className="min-w-0 flex-1" />
+            <div className="relative inline-grid grid-cols-2">
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute inset-y-0 left-0 w-1/2 rounded-md bg-foreground/8 transition-transform duration-250 ease-drawer motion-reduce:transition-none",
+                  view === "board" && "translate-x-full",
+                )}
+              />
+              <ViewTab active={view === "list"} label={gt`List`} onClick={() => setView("list")}>
+                <ListIcon className="size-4" />
+              </ViewTab>
+              <ViewTab active={view === "board"} label={gt`Board`} onClick={() => setView("board")}>
+                <KanbanIcon className="size-4" />
+              </ViewTab>
+            </div>
             {shown ? (
-              <span className="text-xs text-muted-foreground tabular-nums">
+              <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
                 {gt`${{ count: shown.issues.length }} issues`}
               </span>
             ) : null}
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto pb-8">
+          <div
+            className={cn(
+              "min-h-0 flex-1",
+              view === "board" && shown && team ? "flex flex-col" : "overflow-y-auto pb-8",
+            )}
+          >
             {shownError ? <p className="px-6 py-4 text-sm text-destructive">{shownError}</p> : null}
             {team && cycle === null ? (
               <p className="px-6 py-8 text-sm text-muted-foreground">
                 {which === "current" ? <T>No cycle is running.</T> : <T>No next cycle yet.</T>}
               </p>
             ) : null}
-            {shown && groups.length === 0 ? (
+            {shown && team && view === "board" ? (
+              <div
+                key={`${workspaceId}:${shown.cycleId}:board`}
+                className="flex min-h-0 flex-1 flex-col motion-safe:animate-reveal"
+              >
+                <LinearBoard
+                  issues={shown.issues}
+                  ancestors={shown.ancestors}
+                  team={team}
+                  apiKey={key}
+                  workspaceId={workspaceId}
+                  openKey={openKey}
+                  onOpen={openIssue}
+                  onChange={change}
+                />
+              </div>
+            ) : null}
+            {shown && view === "list" && groups.length === 0 ? (
               <p className="px-6 py-8 text-sm text-muted-foreground">
                 <T>No issues in this cycle yet.</T>
               </p>
@@ -545,7 +591,7 @@ export function LinearCyclePage() {
               key={`${workspaceId}:${shown?.cycleId ?? ""}`}
               className="motion-safe:animate-reveal"
             >
-              {team
+              {team && view === "list"
                 ? groups.map((group) => {
                     const finished =
                       group.state.type === "completed" || group.state.type === "canceled";
@@ -810,6 +856,33 @@ function CycleTab({
   );
 }
 
+function ViewTab({
+  active,
+  label,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        "relative flex size-7 items-center justify-center rounded-md transition-colors duration-150 hover:duration-0",
+        active ? "text-foreground" : "text-muted-foreground hover:bg-foreground/4",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
 function IssueRow({
   issue,
   depth,
@@ -948,73 +1021,5 @@ function IssueRow({
         onChange={onChange}
       />
     </div>
-  );
-}
-
-function IssueActions({
-  issue,
-  team,
-  apiKey,
-  workspaceId,
-  onChange,
-}: {
-  issue: LinearIssue;
-  team: LinearTeam;
-  apiKey: string;
-  workspaceId: string;
-  onChange: (issue: LinearIssue, input: LinearIssueUpdate, patch: Partial<LinearIssue>) => void;
-}) {
-  const gt = useGT();
-  const moves = [
-    { key: "current", label: gt`Current cycle`, cycle: team.current },
-    { key: "next", label: gt`Next cycle`, cycle: team.next },
-  ].filter((move) => move.cycle !== null && move.cycle.id !== issue.cycleId);
-
-  return (
-    <Menu>
-      <span className="opacity-0 group-hover:opacity-100 has-data-popup-open:opacity-100">
-        <MenuTrigger
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={gt`Actions for ${{ issue: issue.identifier }}`}
-            />
-          }
-        >
-          <MoreHorizontalIcon />
-        </MenuTrigger>
-      </span>
-      <MenuPopup align="end">
-        <StartThreadItems issue={issue} apiKey={apiKey} workspaceId={workspaceId} />
-        <MenuSeparator />
-        {moves.map((move) => (
-          <MenuItem
-            key={move.key}
-            onClick={() =>
-              onChange(issue, { cycleId: move.cycle!.id }, { cycleId: move.cycle!.id })
-            }
-          >
-            <RepeatIcon />
-            {gt`Move to ${{ cycle: move.label }}`}
-          </MenuItem>
-        ))}
-        {issue.cycleId !== null ? (
-          <MenuItem onClick={() => onChange(issue, { cycleId: null }, { cycleId: null })}>
-            <RepeatIcon />
-            <T>Remove from cycle</T>
-          </MenuItem>
-        ) : null}
-        <MenuSeparator />
-        <MenuItem render={<a href={issue.url} target="_blank" rel="noreferrer" />}>
-          <ExternalLinkIcon />
-          <T>Open in Linear</T>
-        </MenuItem>
-        <MenuItem onClick={() => void navigator.clipboard.writeText(issue.identifier)}>
-          <CopyIcon />
-          <T>Copy ID</T>
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
   );
 }

@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CopyIcon, ExternalLinkIcon, SquarePenIcon } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 
 import { cn } from "~/lib/utils";
 
@@ -36,6 +36,18 @@ import {
 export interface LinearIssueLink {
   readonly identifier: string;
   readonly url: string;
+}
+
+const ISSUE_PATH = /^\/([^/]+)\/issue\/([a-z][a-z0-9]*-\d+)/i;
+
+/** An issue link in this workspace, which lives under the same linear.app/<workspace> path. */
+function issueLinkIn(href: string, current: string): LinearIssueLink | null {
+  const [link, here] = [href, current].map((value) => URL.parse(value));
+  if (link?.host !== "linear.app" || here?.host !== "linear.app") return null;
+  const match = ISSUE_PATH.exec(link.pathname);
+  const workspace = here.pathname.split("/")[1];
+  if (!match?.[2] || match[1] !== workspace) return null;
+  return { identifier: match[2].toUpperCase(), url: href };
 }
 
 export function LinearIssuePanel({
@@ -196,7 +208,20 @@ export function LinearIssuePanel({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-5 px-5 py-4 motion-safe:animate-reveal">
+        <div
+          className="flex flex-col gap-5 px-5 py-4 motion-safe:animate-reveal"
+          onClickCapture={(event: MouseEvent<HTMLDivElement>) => {
+            const anchor = (event.target as Element).closest("a[href]");
+            if (!anchor || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey)
+              return;
+            const link = issueLinkIn(anchor.getAttribute("href") ?? "", issue.url);
+            if (!link) return;
+            // Capture beats the markdown's own handler, which would open the browser.
+            event.preventDefault();
+            event.stopPropagation();
+            onOpenIssue(link);
+          }}
+        >
           {shown.parent ? (
             <button
               type="button"
