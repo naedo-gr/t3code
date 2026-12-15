@@ -5,7 +5,6 @@ import { T, useGT } from "gt-react";
 import {
   CheckIcon,
   ChevronRightIcon,
-  ChevronsUpDownIcon,
   KanbanIcon,
   ListIcon,
   MoreHorizontalIcon,
@@ -27,7 +26,11 @@ import { PanelLayoutControls } from "~/components/chat/PanelLayoutControls";
 import { TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR } from "~/components/chat/composerFocusRedirect";
 import { RightPanelTabs, type RightPanelTabsHandle } from "~/components/RightPanelTabs";
 
-import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
+import {
+  WorkspaceBreadcrumb,
+  WorkspaceBreadcrumbItem,
+  WorkspaceBreadcrumbSeparator,
+} from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
 import { isElectron } from "~/env";
 import { useLocalStorage, writeLocalStorageValue } from "~/hooks/useLocalStorage";
@@ -123,6 +126,8 @@ const Workspaces = Schema.Array(
 );
 const CycleTabChoice = Schema.Literals(["current", "next"]);
 const ViewChoice = Schema.Literals(["list", "board"]);
+const CRUMB =
+  "-mx-1.5 flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-foreground/6 hover:text-foreground hover:duration-0 [-webkit-app-region:no-drag]";
 const teamStorage = (workspaceId: string) => `t3code:linear-team:${workspaceId}`;
 
 export function LinearCyclePage() {
@@ -153,8 +158,9 @@ export function LinearCyclePage() {
   const [infoByWorkspace, setInfoByWorkspace] = useState<
     Readonly<Record<string, LinearWorkspaceInfo>>
   >({});
-  const logoOf = (candidate: LinearWorkspace) => (
+  const logoOf = (candidate: LinearWorkspace, className?: string) => (
     <WorkspaceLogo
+      className={className}
       key={infoByWorkspace[candidate.id]?.logoUrl ?? "none"}
       name={infoByWorkspace[candidate.id]?.name ?? candidate.name}
       logoUrl={infoByWorkspace[candidate.id]?.logoUrl ?? null}
@@ -380,28 +386,14 @@ export function LinearCyclePage() {
             className="relative bg-background"
           >
             <WorkspaceBreadcrumb ariaLabel={gt`Linear breadcrumb`}>
-              <WorkspaceBreadcrumbItem current>
+              <WorkspaceBreadcrumbItem current={team === null}>
                 <Menu>
                   <MenuTrigger
-                    aria-label={gt`Switch Linear workspace or team`}
-                    render={
-                      <button
-                        type="button"
-                        className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent [-webkit-app-region:no-drag]"
-                      />
-                    }
+                    aria-label={gt`Switch Linear workspace`}
+                    render={<button type="button" className={CRUMB} />}
                   >
-                    {logoOf(workspace)}
-                    <h1 className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate">{workspace.name}</span>
-                      {team && team.name !== workspace.name ? (
-                        <>
-                          <span className="text-muted-foreground">/</span>
-                          <span className="truncate">{team.name}</span>
-                        </>
-                      ) : null}
-                    </h1>
-                    <ChevronsUpDownIcon aria-hidden className="size-3.5 text-muted-foreground" />
+                    {logoOf(workspace, "size-4")}
+                    <span className="truncate">{workspace.name}</span>
                   </MenuTrigger>
                   <MenuPopup align="start">
                     <div className="min-w-60">
@@ -422,31 +414,6 @@ export function LinearCyclePage() {
                         ))}
                       </MenuGroup>
                       <MenuSeparator />
-                      <MenuGroup>
-                        <MenuGroupLabel>{gt`Teams in ${{ workspace: workspace.name }}`}</MenuGroupLabel>
-                        {(teams ?? []).map((option) => (
-                          <MenuItem
-                            key={option.id}
-                            onClick={() => selectTeam(workspace, option.id)}
-                          >
-                            <span className="flex h-5 min-w-8 shrink-0 items-center justify-center rounded bg-muted px-1 text-3xs font-medium text-muted-foreground">
-                              {option.key}
-                            </span>
-                            <span className="truncate">{option.name}</span>
-                            {option.id === team?.id ? (
-                              <MenuItemDetail>
-                                <CheckIcon aria-hidden className="size-4" />
-                              </MenuItemDetail>
-                            ) : null}
-                          </MenuItem>
-                        ))}
-                        {teams === null ? (
-                          <MenuItem disabled>
-                            {teamErrors[workspaceId] ?? <T>Loading teams…</T>}
-                          </MenuItem>
-                        ) : null}
-                      </MenuGroup>
-                      <MenuSeparator />
                       <MenuItem onClick={() => setAdding(true)}>
                         <PlusIcon />
                         <T>Add workspace…</T>
@@ -455,6 +422,53 @@ export function LinearCyclePage() {
                   </MenuPopup>
                 </Menu>
               </WorkspaceBreadcrumbItem>
+              {team ? (
+                <>
+                  <WorkspaceBreadcrumbSeparator />
+                  <WorkspaceBreadcrumbItem current>
+                    <Menu>
+                      <MenuTrigger
+                        aria-label={gt`Switch Linear team`}
+                        render={<button type="button" className={CRUMB} />}
+                      >
+                        <h1 className="truncate">{team.name}</h1>
+                      </MenuTrigger>
+                      <MenuPopup align="start">
+                        <div className="min-w-60">
+                          <MenuGroup>
+                            <MenuGroupLabel>
+                              {gt`Teams in ${{ workspace: workspace.name }}`}
+                            </MenuGroupLabel>
+                            {(teams ?? []).map((option) => (
+                              <MenuItem
+                                key={option.id}
+                                onClick={() => selectTeam(workspace, option.id)}
+                              >
+                                <span className="flex h-5 min-w-8 shrink-0 items-center justify-center rounded bg-muted px-1 text-3xs font-medium text-muted-foreground">
+                                  {option.key}
+                                </span>
+                                <span className="truncate">{option.name}</span>
+                                {option.id === team.id ? (
+                                  <MenuItemDetail>
+                                    <CheckIcon aria-hidden className="size-4" />
+                                  </MenuItemDetail>
+                                ) : null}
+                              </MenuItem>
+                            ))}
+                          </MenuGroup>
+                        </div>
+                      </MenuPopup>
+                    </Menu>
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : teams === null ? (
+                <>
+                  <WorkspaceBreadcrumbSeparator />
+                  <WorkspaceBreadcrumbItem>
+                    {teamErrors[workspaceId] ?? <T>Loading teams…</T>}
+                  </WorkspaceBreadcrumbItem>
+                </>
+              ) : null}
             </WorkspaceBreadcrumb>
             <div className="min-w-0 flex-1" />
             <div
@@ -737,14 +751,22 @@ export function LinearCyclePage() {
   );
 }
 
-function WorkspaceLogo({ name, logoUrl }: { name: string; logoUrl: string | null }) {
+function WorkspaceLogo({
+  name,
+  logoUrl,
+  className,
+}: {
+  name: string;
+  logoUrl: string | null;
+  className?: string | undefined;
+}) {
   const [failed, setFailed] = useState(false);
   if (logoUrl && !failed) {
     return (
       <img
         src={logoUrl}
         alt=""
-        className="size-5 shrink-0 rounded-md object-cover"
+        className={cn("size-5 shrink-0 rounded-md object-cover", className)}
         onError={() => setFailed(true)}
       />
     );
@@ -752,7 +774,10 @@ function WorkspaceLogo({ name, logoUrl }: { name: string; logoUrl: string | null
   return (
     <span
       aria-hidden
-      className="flex size-5 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground"
+      className={cn(
+        "flex size-5 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-semibold text-primary-foreground",
+        className,
+      )}
     >
       {name.slice(0, 1).toUpperCase()}
     </span>
