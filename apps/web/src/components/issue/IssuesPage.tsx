@@ -837,7 +837,7 @@ export function IssuesPage() {
                     })
                   }
                 />
-                {hostOptions.length > 1 ? (
+                {hostOptions.length > 2 ? (
                   <FilterMenu
                     label={gt`Filter by tracker`}
                     value={search.host ?? ""}

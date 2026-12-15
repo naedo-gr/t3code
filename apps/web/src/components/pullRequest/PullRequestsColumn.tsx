@@ -260,16 +260,18 @@ export function PullRequestsColumn({
               {sortMenu}
               {filtersMenu}
               {savedViewsMenu}
-              <PullRequestCompactFilterMenu
-                label={gt`Filter by provider`}
-                outlined
-                iconOnly={host !== undefined}
-                triggerIcon={<Plug2Icon aria-hidden className="size-4" />}
-                triggerLabel={gt({ context: "all providers" })`All`}
-                value={host ?? ""}
-                options={hostMenuOptions}
-                onChange={(next) => onHost(next === "" ? undefined : next)}
-              />
+              {hostMenuOptions.length > 2 || host !== undefined ? (
+                <PullRequestCompactFilterMenu
+                  label={gt`Filter by provider`}
+                  outlined
+                  iconOnly={host !== undefined}
+                  triggerIcon={<Plug2Icon aria-hidden className="size-4" />}
+                  triggerLabel={gt({ context: "all providers" })`All`}
+                  value={host ?? ""}
+                  options={hostMenuOptions}
+                  onChange={(next) => onHost(next === "" ? undefined : next)}
+                />
+              ) : null}
               {!condensed ? (
                 <PullRequestRefreshControl refreshing={refreshing} onRefresh={onRefresh} />
               ) : null}

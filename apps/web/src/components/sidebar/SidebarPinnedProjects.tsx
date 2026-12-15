@@ -10,6 +10,8 @@ import { arrayMove, rectSortingStrategy, SortableContext, useSortable } from "@d
 import { CSS } from "@dnd-kit/utilities";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import type { ThreadListRowStatusInput } from "@t3tools/client-runtime/state/thread-status";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { ContextMenuSource } from "@t3tools/contracts";
@@ -29,10 +31,12 @@ import {
 
 import { contextMenuSourceOf } from "~/contextMenuSource";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { cn, isMacPlatform } from "~/lib/utils";
 import type { SidebarProjectSnapshot } from "~/sidebarProjectGrouping";
+import { useDelegatedUnderParent } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
 import { hasHorizontalScroller } from "../HistorySwipeNavigation";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -138,6 +142,8 @@ export function SidebarPinnedProjects({
   const gt = useGT();
   const m = useMessages();
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
+  const delegatedUnderParent = useDelegatedUnderParent();
+  const now = useNowMinute();
   // Pins missing here follow in project order; keys of unpinned projects keep their place.
   const [pinnedOrder, setPinnedOrder] = useLocalStorage(
     "t3code:pinned-project-order",
@@ -168,6 +174,7 @@ export function SidebarPinnedProjects({
   const dragging = useRef(false);
 
   // Each tile wears the status dot its project's folder header would show; All covers every thread.
+  // Settled and snoozed threads ask for nothing, so they never light a tile.
   const tileKeyByProject = new Map<string, string>();
   for (const project of pinned) {
     for (const ref of project.memberProjectRefs) {
@@ -176,7 +183,8 @@ export function SidebarPinnedProjects({
   }
   const threadsByTile = new Map<string, ThreadListRowStatusInput[]>([[ALL_PROJECTS, []]]);
   if (enabled) {
-    for (const thread of threads) {
+    for (const thread of filterVisibleThreadListThreads(threads, { delegatedUnderParent })) {
+      if (thread.settledOverride === "settled" || effectiveSnoozed(thread, { now })) continue;
       const visited: ThreadListRowStatusInput = {
         ...thread,
         lastVisitedAt: resolveThreadLastVisitedAt(
