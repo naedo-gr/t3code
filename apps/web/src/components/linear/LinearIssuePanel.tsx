@@ -243,7 +243,7 @@ export function LinearIssuePanel({
           <dl className="grid grid-cols-[6rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 text-sm">
             <Property label={gt`Status`}>
               <PickMenu
-                wide
+                shape="row"
                 label={gt`Status`}
                 trigger={
                   <Swap value={issue.state.id} className="min-w-0 items-center gap-2">
@@ -262,7 +262,7 @@ export function LinearIssuePanel({
             </Property>
             <Property label={gt`Priority`}>
               <PickMenu
-                wide
+                shape="row"
                 label={gt`Priority`}
                 trigger={
                   <Swap value={issue.priority} className="min-w-0 items-center gap-2">
@@ -284,7 +284,7 @@ export function LinearIssuePanel({
             </Property>
             <Property label={gt`Assignee`}>
               <PickMenu
-                wide
+                shape="row"
                 label={gt`Assignee`}
                 trigger={
                   <Swap value={issue.assignee?.id ?? ""} className="min-w-0 items-center gap-2">
@@ -312,7 +312,7 @@ export function LinearIssuePanel({
             </Property>
             <Property label={gt`Cycle`}>
               <PickMenu
-                wide
+                shape="row"
                 label={gt`Cycle`}
                 trigger={
                   <span className={cn("truncate", !shown.cycle && "text-muted-foreground")}>

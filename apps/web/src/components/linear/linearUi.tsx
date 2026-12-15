@@ -17,6 +17,9 @@ import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { useSidebarProjectGroups } from "~/hooks/useSidebarProjectGroups";
+import { useOpenChangeRequestLink } from "~/lib/openPullRequestLink";
+import { linearPanelRef } from "~/rightPanelStore";
+import { usePrimaryEnvironmentId } from "~/state/environments";
 
 import { ProjectFavicon } from "../ProjectFavicon";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
@@ -230,12 +233,12 @@ export function PickMenu({
   label,
   trigger,
   items,
-  wide = false,
+  shape = "icon",
 }: {
   label: string;
   trigger: ReactNode;
-  /** A full-width trigger for a property row, rather than an icon button. */
-  wide?: boolean;
+  /** The hover fill follows the trigger: a square icon, a round icon, a pill chip, or a property row. */
+  shape?: "icon" | "round" | "chip" | "row";
   items: ReadonlyArray<{
     key: string;
     label: string;
@@ -252,8 +255,11 @@ export function PickMenu({
           <button
             type="button"
             className={cn(
-              "flex shrink-0 items-center rounded hover:bg-accent",
-              wide ? "h-7 min-w-0 flex-1 gap-2 px-1.5 text-left text-sm" : "size-6 justify-center",
+              "flex shrink-0 cursor-pointer items-center transition-colors duration-150 hover:bg-foreground/8 hover:duration-0",
+              shape === "row" && "h-7 min-w-0 flex-1 gap-2 rounded px-1.5 text-left text-sm",
+              shape === "icon" && "size-6 justify-center rounded",
+              shape === "round" && "size-6 justify-center rounded-full",
+              shape === "chip" && "h-6 justify-center rounded-full border px-1.5",
             )}
           />
         }
@@ -291,13 +297,28 @@ export const PR_COLORS: Record<string, string> = {
   open: "text-success",
 };
 
-export function PullRequestChip({ pullRequests }: { pullRequests: LinearIssue["pullRequests"] }) {
+/** Opens the pull request in the Linear page's panel, or in the browser when no project has its repository. */
+export function PullRequestChip({
+  pullRequests,
+  workspaceId,
+}: {
+  pullRequests: LinearIssue["pullRequests"];
+  workspaceId: string;
+}) {
   const gt = useGT();
+  const openChangeRequest = useOpenChangeRequestLink(undefined, linearPanelRef(workspaceId));
+  const environmentId = usePrimaryEnvironmentId() ?? undefined;
   const first = pullRequests[0];
   if (!first) return null;
   const color = first.draft ? "text-muted-foreground" : (PR_COLORS[first.status] ?? "");
   return (
-    <a href={first.url} target="_blank" rel="noreferrer" className="shrink-0">
+    <a
+      href={first.url}
+      target="_blank"
+      rel="noreferrer"
+      className="shrink-0"
+      onClick={(event) => openChangeRequest(event, first.url, undefined, environmentId)}
+    >
       <Chip className="hover:bg-accent">
         <PullRequestGlyph.pullRequest aria-hidden className={cn("size-3.5", color)} />
         {pullRequests.length === 1 ? `#${first.number}` : gt`${{ count: pullRequests.length }} PRs`}

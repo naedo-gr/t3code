@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { T, useGT } from "gt-react";
 import {
@@ -47,6 +48,7 @@ import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { LinearIcon } from "../Icons";
+import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
 import { PullRequestMarkdownPanelContext } from "../pullRequest/PullRequestMarkdown";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -293,7 +295,10 @@ export function LinearCyclePage() {
   const selectedSurface = useRightPanelStore((state) =>
     selectSelectedRightPanelSurface(state.byThreadKey, panelRef),
   );
-  const panelSurface = selectedSurface?.kind === "issue" ? selectedSurface : null;
+  const panelSurface =
+    selectedSurface?.kind === "issue" || selectedSurface?.kind === "pull-request"
+      ? selectedSurface
+      : null;
   const { active: panelAnimationsActive, durationMs } = usePanelAnimationSettings();
   const presence = usePanelPresence(
     panelState.isOpen && panelSurface !== null,
@@ -343,7 +348,7 @@ export function LinearCyclePage() {
     document.addEventListener("keydown", onRightPanelKeyDown);
     return () => document.removeEventListener("keydown", onRightPanelKeyDown);
   }, []);
-  const openKey = panelState.isOpen ? (panelSurface?.key ?? null) : null;
+  const openKey = panelState.isOpen && panelSurface?.kind === "issue" ? panelSurface.key : null;
 
   if (legacyKey) return <SidebarInset className="h-dvh" />;
   if (workspace === null || adding) {
@@ -710,6 +715,19 @@ export function LinearCyclePage() {
                   onChanged={() => setRefresh((count) => count + 1)}
                   onOpenIssue={openIssue}
                 />
+              ) : renderedSurface.kind === "pull-request" ? (
+                <PullRequestDetailPanel
+                  key={renderedSurface.id}
+                  getShortcutContext={getShortcutContext}
+                  shortcutsEnabled={panelSurface?.id === renderedSurface.id}
+                  environmentId={(renderedSurface.environmentId as EnvironmentId) ?? environmentId}
+                  reference={{
+                    projectId: renderedSurface.projectId as ProjectId,
+                    repository: renderedSurface.repository,
+                    number: renderedSurface.number,
+                    ...(renderedSurface.host ? { host: renderedSurface.host } : {}),
+                  }}
+                />
               ) : null}
             </PullRequestMarkdownPanelContext>
           </RightPanelTabs>
@@ -841,8 +859,10 @@ function CycleTab({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "relative flex min-w-0 items-center gap-2 rounded-md px-2.5 py-1 text-sm transition-colors duration-150 hover:duration-0",
-        active ? "text-foreground" : "text-muted-foreground hover:bg-foreground/4",
+        "relative flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2.5 py-1 text-sm transition-colors duration-150 hover:duration-0",
+        active
+          ? "text-foreground"
+          : "text-muted-foreground hover:bg-foreground/8 hover:text-foreground",
       )}
     >
       <span className="font-medium">{label}</span>
@@ -874,8 +894,10 @@ function ViewTab({
       aria-label={label}
       onClick={onClick}
       className={cn(
-        "relative flex size-7 items-center justify-center rounded-md transition-colors duration-150 hover:duration-0",
-        active ? "text-foreground" : "text-muted-foreground hover:bg-foreground/4",
+        "relative flex size-7 cursor-pointer items-center justify-center rounded-md transition-colors duration-150 hover:duration-0",
+        active
+          ? "text-foreground"
+          : "text-muted-foreground hover:bg-foreground/8 hover:text-foreground",
       )}
     >
       {children}
@@ -944,6 +966,7 @@ function IssueRow({
       </span>
       <PickMenu
         label={gt`Status`}
+        shape="round"
         trigger={
           <Swap value={issue.state.id}>
             <StatusIcon state={issue.state} />
@@ -979,7 +1002,7 @@ function IssueRow({
           {label.name}
         </Chip>
       ))}
-      <PullRequestChip pullRequests={issue.pullRequests} />
+      <PullRequestChip pullRequests={issue.pullRequests} workspaceId={workspaceId} />
       {issue.project ? (
         <Chip className="hidden lg:inline-flex">
           <span className="size-2 rounded-sm" style={{ backgroundColor: issue.project.color }} />
@@ -988,6 +1011,7 @@ function IssueRow({
       ) : null}
       <PickMenu
         label={gt`Assignee`}
+        shape="round"
         trigger={
           <Swap value={issue.assignee?.id ?? ""}>
             <Avatar user={issue.assignee} />

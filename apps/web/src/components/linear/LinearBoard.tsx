@@ -10,9 +10,10 @@ import {
   type DropAnimation,
 } from "@dnd-kit/core";
 import { useGT } from "gt-react";
-import { useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
 import type { LinearIssueUpdate, LinearTeam } from "./linearApi";
@@ -60,6 +61,29 @@ export function LinearBoard({
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const [dragged, setDragged] = useState<LinearIssue | null>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps the opened card on screen while the issue panel slides in and narrows the board.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    if (openKey === null || scroller === null) return;
+    const reveal = () => {
+      const card = scroller.querySelector(`[data-issue="${CSS.escape(openKey)}"]`);
+      if (!card) return;
+      const [box, view] = [card.getBoundingClientRect(), scroller.getBoundingClientRect()];
+      const gutter = 16;
+      if (box.right > view.right) scroller.scrollLeft += box.right - view.right + gutter;
+      else if (box.left < view.left) scroller.scrollLeft -= view.left - box.left + gutter;
+    };
+    reveal();
+    // ponytail: follows resizes for a second, long enough for the panel animation; a later
+    // resize leaves the board where the user scrolled it.
+    const unobserve = observeResize(scroller, reveal);
+    const stop = setTimeout(unobserve, 1000);
+    return () => {
+      clearTimeout(stop);
+      unobserve();
+    };
+  }, [openKey]);
   const byId = new Map(ancestors);
   for (const issue of issues) byId.set(issue.id, issue);
   const card = (issue: LinearIssue, lifted = false) => (
@@ -93,16 +117,18 @@ export function LinearBoard({
         }
       }}
     >
-      <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto px-(--workspace-gutter-start) pt-2 pb-4">
+      <div
+        ref={scrollerRef}
+        className="flex min-h-0 flex-1 gap-2 overflow-x-auto px-(--workspace-gutter-start) pt-2 pb-4"
+      >
         {boardColumns(issues, team.states).map((column) => (
           <BoardColumnView
             key={column.state.id}
             column={column}
-            dragging={dragged !== null}
             source={dragged?.state.id === column.state.id}
           >
             {column.issues.map((issue) => (
-              <DraggableCard key={issue.id} id={issue.id}>
+              <DraggableCard key={issue.id} id={issue.id} identifier={issue.identifier}>
                 {card(issue)}
               </DraggableCard>
             ))}
@@ -112,7 +138,8 @@ export function LinearBoard({
       {/* Fixed to the viewport: a transformed or filtered ancestor would offset it. */}
       {createPortal(
         <DragOverlay dropAnimation={DROP_ANIMATION} zIndex={100}>
-          {dragged ? card(dragged, true) : null}
+          {/* Cards are translucent on dark; an opaque backing keeps the lifted one solid. */}
+          {dragged ? <div className="rounded-lg bg-background">{card(dragged, true)}</div> : null}
         </DragOverlay>,
         document.body,
       )}
@@ -122,12 +149,10 @@ export function LinearBoard({
 
 function BoardColumnView({
   column,
-  dragging,
   source,
   children,
 }: {
   column: ReturnType<typeof boardColumns>[number];
-  dragging: boolean;
   source: boolean;
   children: ReactNode;
 }) {
@@ -137,31 +162,37 @@ function BoardColumnView({
     <section
       ref={setNodeRef}
       className={cn(
-        "flex w-72 shrink-0 flex-col rounded-lg transition-colors duration-150",
-        target ? "bg-foreground/8" : "bg-muted/40",
-        dragging && !target && !source && "bg-muted/25",
+        "flex w-80 shrink-0 flex-col rounded-lg transition-colors duration-150",
+        target ? "bg-foreground/6" : "bg-foreground/3",
       )}
     >
-      <header className="flex items-center gap-2 px-3 pt-2.5 pb-2 text-sm font-medium">
+      <header className="flex items-center gap-2 px-3.5 pt-3 pb-2.5 text-sm font-medium">
         <StatusIcon state={column.state} />
         <span className="truncate">{column.state.name}</span>
         <Swap value={column.issues.length} className="text-muted-foreground tabular-nums">
           {column.issues.length}
         </Swap>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pb-1.5">
-        {children}
-      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">{children}</div>
     </section>
   );
 }
 
-function DraggableCard({ id, children }: { id: string; children: ReactNode }) {
+function DraggableCard({
+  id,
+  identifier,
+  children,
+}: {
+  id: string;
+  identifier: string;
+  children: ReactNode;
+}) {
   // Pointer only: the card's status menu is the keyboard way to move it.
   const { setNodeRef, listeners, isDragging } = useDraggable({ id });
   return (
     <div
       ref={setNodeRef}
+      data-issue={identifier}
       {...listeners}
       className={cn("transition-opacity duration-150", isDragging && "opacity-30")}
     >
@@ -201,9 +232,11 @@ function BoardCard({
   return (
     <div
       className={cn(
-        "group flex cursor-default flex-col gap-2 rounded-md border bg-card p-2.5 text-sm transition-colors duration-150 hover:duration-0",
-        selected ? "border-foreground/25 bg-foreground/6" : "hover:border-foreground/15",
-        lifted && "scale-103 cursor-grabbing shadow-lg motion-safe:animate-lift",
+        "group flex cursor-default flex-col gap-2 rounded-lg bg-card p-3 text-sm shadow-xs transition-colors duration-150 hover:duration-0 dark:bg-foreground/7 dark:shadow-none",
+        selected
+          ? "bg-accent dark:bg-foreground/12"
+          : "hover:bg-accent dark:hover:bg-foreground/10",
+        lifted && "scale-103 cursor-grabbing shadow-lg motion-safe:animate-lift dark:shadow-lg",
       )}
       onClick={openFromCard}
     >
@@ -220,6 +253,7 @@ function BoardCard({
         />
         <PickMenu
           label={gt`Assignee`}
+          shape="round"
           trigger={
             <Swap value={issue.assignee?.id ?? ""}>
               <Avatar user={issue.assignee} />
@@ -247,6 +281,7 @@ function BoardCard({
         <span className="flex h-5 items-center">
           <PickMenu
             label={gt`Status`}
+            shape="round"
             trigger={
               <Swap value={issue.state.id}>
                 <StatusIcon state={issue.state} />
@@ -270,24 +305,23 @@ function BoardCard({
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1">
-        <span className="inline-flex h-5 items-center rounded-md border px-1">
-          <PickMenu
-            label={gt`Priority`}
-            trigger={
-              <Swap value={issue.priority}>
-                <PriorityIcon priority={issue.priority} />
-              </Swap>
-            }
-            items={priorities.map((priority) => ({
-              key: String(priority.value),
-              label: priority.label,
-              icon: <PriorityIcon priority={priority.value} />,
-              current: priority.value === issue.priority,
-              onSelect: () =>
-                onChange(issue, { priority: priority.value }, { priority: priority.value }),
-            }))}
-          />
-        </span>
+        <PickMenu
+          label={gt`Priority`}
+          shape="chip"
+          trigger={
+            <Swap value={issue.priority}>
+              <PriorityIcon priority={issue.priority} />
+            </Swap>
+          }
+          items={priorities.map((priority) => ({
+            key: String(priority.value),
+            label: priority.label,
+            icon: <PriorityIcon priority={priority.value} />,
+            current: priority.value === issue.priority,
+            onSelect: () =>
+              onChange(issue, { priority: priority.value }, { priority: priority.value }),
+          }))}
+        />
         {issue.children.total > 0 ? (
           <Chip>
             <ProgressRing done={issue.children.done} total={issue.children.total} />
@@ -306,7 +340,7 @@ function BoardCard({
             {issue.project.name}
           </Chip>
         ) : null}
-        <PullRequestChip pullRequests={issue.pullRequests} />
+        <PullRequestChip pullRequests={issue.pullRequests} workspaceId={workspaceId} />
       </div>
       <span className="text-xs text-muted-foreground">
         {gt`Created ${{ date: shortDate(issue.createdAt) }}`}
