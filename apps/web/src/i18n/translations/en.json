@@ -23294,5 +23294,9 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide"
+  "f105ebba00bd4f07": "Could not start a review guide",
+  "22c7115e78d2c99e": "Add a folder to start running agents in it.",
+  "2677495a56fe2bd2": "All caught up",
+  "cfb935693d591a29": "A clean slate",
+  "fa805d918574eccf": "Start a thread and it shows up here."
 }

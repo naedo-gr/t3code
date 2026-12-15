@@ -79,7 +79,7 @@ import {
 } from "@t3tools/contracts";
 import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/threads";
 
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
+import { ChevronDownIcon, FolderPlusIcon, PlusIcon, SquarePenIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -275,6 +275,8 @@ import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarPinnedProjects } from "./sidebar/SidebarPinnedProjects";
+import { SidebarEmptyState } from "./sidebar/SidebarEmptyState";
+import { Button } from "./ui/button";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
 import {
   composerDraftHasUserContent,
@@ -3737,44 +3739,51 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
-            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
-                <>
-                  <span>
-                    <T>No projects yet</T>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={openAddProjectCommandPalette}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                  >
-                    <PlusIcon className="-mx-0.5 size-3" />
-                    <T>Add project</T>
-                  </button>
-                </>
-              ) : scopedProjectGroups.length > 0 ? (
-                <>
-                  <span>
-                    {settledCount > 0
-                      ? scopedProjectGroups.length > 1
-                        ? gt`No active threads in these projects`
-                        : gt`No active threads in ${{ project: scopedProjectGroups[0]!.displayName }}`
-                      : scopedProjectGroups.length > 1
-                        ? gt`No threads in these projects yet`
-                        : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setProjectScopeKeys([])}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                  >
-                    <T>Show all projects</T>
-                  </button>
-                </>
-              ) : (
-                <T>No threads yet</T>
-              )}
-            </div>
+            projects.length === 0 ? (
+              <SidebarEmptyState
+                icon={FolderPlusIcon}
+                title={<T>No projects yet</T>}
+                description={<T>Add a folder to start running agents in it.</T>}
+              >
+                <Button size="xs" onClick={openAddProjectCommandPalette}>
+                  <PlusIcon />
+                  <T>Add project</T>
+                </Button>
+              </SidebarEmptyState>
+            ) : scopedProjectGroups.length > 0 ? (
+              <SidebarEmptyState
+                projects={scopedProjectGroups}
+                title={settledCount > 0 ? <T>All caught up</T> : <T>A clean slate</T>}
+                description={
+                  settledCount > 0
+                    ? scopedProjectGroups.length > 1
+                      ? gt`No active threads in these projects`
+                      : gt`No active threads in ${{ project: scopedProjectGroups[0]!.displayName }}`
+                    : scopedProjectGroups.length > 1
+                      ? gt`No threads in these projects yet`
+                      : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`
+                }
+              >
+                <Button size="xs" onClick={() => handleNewThreadClick()}>
+                  <SquarePenIcon />
+                  <T>New thread</T>
+                </Button>
+                <Button size="xs" variant="ghost-muted" onClick={() => setProjectScopeKeys([])}>
+                  <T>Show all projects</T>
+                </Button>
+              </SidebarEmptyState>
+            ) : (
+              <SidebarEmptyState
+                icon={SquarePenIcon}
+                title={<T>No threads yet</T>}
+                description={<T>Start a thread and it shows up here.</T>}
+              >
+                <Button size="xs" onClick={() => handleNewThreadClick()}>
+                  <SquarePenIcon />
+                  <T>New thread</T>
+                </Button>
+              </SidebarEmptyState>
+            )
           ) : null}
           {!isSearchingThreads ? (
             <DndContext
