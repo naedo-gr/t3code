@@ -10,14 +10,17 @@ import {
   type DropAnimation,
 } from "@dnd-kit/core";
 import { useGT } from "gt-react";
+import { PlusIcon } from "lucide-react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 
+import { Button } from "../ui/button";
 import type { LinearIssueUpdate, LinearTeam } from "./linearApi";
 import { boardColumns, orderStates, type LinearIssue } from "./linearCycle.logic";
+import { LinearIssueComposer } from "./LinearIssueComposer";
 import {
   Avatar,
   Chip,
@@ -43,24 +46,33 @@ const DROP_ANIMATION: DropAnimation = {
 export function LinearBoard({
   issues,
   ancestors,
+  cycleId,
   team,
   apiKey,
   workspaceId,
   openKey,
   onOpen,
   onChange,
+  onCreated,
 }: {
   issues: ReadonlyArray<LinearIssue>;
   ancestors: ReadonlyMap<string, LinearIssue>;
+  cycleId: string;
   team: LinearTeam;
   apiKey: string;
   workspaceId: string;
   openKey: string | null;
   onOpen: (issue: LinearIssue) => void;
   onChange: Change;
+  onCreated: (issue: LinearIssue) => void;
 }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const [dragged, setDragged] = useState<LinearIssue | null>(null);
+  const [composer, setComposer] = useState<{
+    open: boolean;
+    stateId: string;
+    cycleId: string | null;
+  }>({ open: false, stateId: "", cycleId });
   const scrollerRef = useRef<HTMLDivElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps the opened card on screen while the issue panel slides in and narrows the board.
   useEffect(() => {
@@ -126,6 +138,7 @@ export function LinearBoard({
             key={column.state.id}
             column={column}
             source={dragged?.state.id === column.state.id}
+            onCreate={() => setComposer({ open: true, stateId: column.state.id, cycleId })}
           >
             {column.issues.map((issue) => (
               <DraggableCard key={issue.id} id={issue.id} identifier={issue.identifier}>
@@ -143,6 +156,17 @@ export function LinearBoard({
         </DragOverlay>,
         document.body,
       )}
+      <LinearIssueComposer
+        open={composer.open}
+        stateId={composer.stateId}
+        cycleId={composer.cycleId}
+        team={team}
+        apiKey={apiKey}
+        onOpenChange={(open) => setComposer((current) => ({ ...current, open }))}
+        onStateChange={(stateId) => setComposer((current) => ({ ...current, stateId }))}
+        onCycleChange={(next) => setComposer((current) => ({ ...current, cycleId: next }))}
+        onCreated={onCreated}
+      />
     </DndContext>
   );
 }
@@ -150,30 +174,52 @@ export function LinearBoard({
 function BoardColumnView({
   column,
   source,
+  onCreate,
   children,
 }: {
   column: ReturnType<typeof boardColumns>[number];
   source: boolean;
+  onCreate: () => void;
   children: ReactNode;
 }) {
+  const gt = useGT();
   const { setNodeRef, isOver } = useDroppable({ id: column.state.id });
   const target = isOver && !source;
   return (
     <section
       ref={setNodeRef}
       className={cn(
-        "flex w-80 shrink-0 flex-col rounded-lg transition-colors duration-150",
+        "group/column flex w-80 shrink-0 flex-col rounded-lg transition-colors duration-150",
         target ? "bg-foreground/6" : "bg-foreground/3",
       )}
     >
-      <header className="flex items-center gap-2 px-3.5 pt-3 pb-2.5 text-sm font-medium">
+      <header className="flex items-center gap-2 pt-2 pr-2 pb-1.5 pl-3.5 text-sm font-medium">
         <StatusIcon state={column.state} />
         <span className="truncate">{column.state.name}</span>
         <Swap value={column.issues.length} className="text-muted-foreground tabular-nums">
           {column.issues.length}
         </Swap>
+        <span className="min-w-0 flex-1" />
+        <Button
+          size="icon-sm"
+          variant="ghost-muted"
+          aria-label={gt`New issue in ${{ status: column.state.name }}`}
+          onClick={onCreate}
+        >
+          <PlusIcon />
+        </Button>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
+        {children}
+        <button
+          type="button"
+          aria-label={gt`New issue in ${{ status: column.state.name }}`}
+          onClick={onCreate}
+          className="flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-foreground/5 text-muted-foreground opacity-0 transition-[opacity,background-color,color] duration-150 group-hover/column:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100 pointer-coarse:opacity-100"
+        >
+          <PlusIcon className="size-4" />
+        </button>
+      </div>
     </section>
   );
 }

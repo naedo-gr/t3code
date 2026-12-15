@@ -291,6 +291,27 @@ export function LinearCyclePage() {
       .finally(() => setRefresh((count) => count + 1));
   };
 
+  const created = (issue: LinearIssue) => {
+    setData((current) =>
+      current === null || issue.cycleId !== current.cycleId
+        ? current
+        : { ...current, issues: [...current.issues, issue] },
+    );
+    setRefresh((count) => count + 1);
+    const toast = toastManager.add({
+      type: "success",
+      title: gt`Created ${{ issue: issue.identifier }}`,
+      description: issue.title,
+      actionProps: {
+        children: gt({ context: "verb, opens the new issue" })`Open`,
+        onClick: () => {
+          toastManager.close(toast);
+          openIssue(issue);
+        },
+      },
+    });
+  };
+
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const { environments } = useEnvironments();
   const environmentId = usePrimaryEnvironmentId() ?? environments[0]?.environmentId ?? null;
@@ -591,12 +612,14 @@ export function LinearCyclePage() {
                 <LinearBoard
                   issues={shown.issues}
                   ancestors={shown.ancestors}
+                  cycleId={shown.cycleId}
                   team={team}
                   apiKey={key}
                   workspaceId={workspaceId}
                   openKey={openKey}
                   onOpen={openIssue}
                   onChange={change}
+                  onCreated={created}
                 />
               </div>
             ) : null}

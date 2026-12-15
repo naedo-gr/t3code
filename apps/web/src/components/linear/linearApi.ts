@@ -279,6 +279,62 @@ export async function updateIssue(key: string, id: string, input: LinearIssueUpd
   if (!data.issueUpdate.success) throw new Error("Linear did not save the change.");
 }
 
+/** What a new issue can be filed under: the team's open projects, and its own and shared labels. */
+export interface LinearIssueOptions {
+  readonly labels: LinearIssue["labels"];
+  readonly projects: ReadonlyArray<{
+    readonly id: string;
+    readonly name: string;
+    readonly color: string;
+  }>;
+}
+
+export async function loadIssueOptions(key: string, teamId: string): Promise<LinearIssueOptions> {
+  const data = await request<{
+    issueLabels: { nodes: LinearIssueOptions["labels"] };
+    team: { projects: { nodes: LinearIssueOptions["projects"] } };
+  }>(
+    key,
+    `query ($team: ID!, $id: String!) {
+      issueLabels(first: 100, filter: { isGroup: { eq: false }, or: [
+        { team: { id: { eq: $team } } }, { team: { null: true } }
+      ] }) { nodes { id name color } }
+      team(id: $id) { projects(first: 50, filter: { status: { type: { nin: ["completed", "canceled"] } } }) {
+        nodes { id name color } } }
+    }`,
+    { team: teamId, id: teamId },
+  );
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  return {
+    labels: data.issueLabels.nodes.toSorted(byName),
+    projects: data.team.projects.nodes.toSorted(byName),
+  };
+}
+
+export interface LinearIssueCreate {
+  readonly teamId: string;
+  readonly stateId: string;
+  readonly cycleId: string | null;
+  readonly title: string;
+  readonly description: string;
+  readonly priority: number;
+  readonly assigneeId: string | null;
+  readonly projectId: string | null;
+  readonly labelIds: ReadonlyArray<string>;
+}
+
+export async function createIssue(key: string, input: LinearIssueCreate): Promise<LinearIssue> {
+  const data = await request<{ issueCreate: { success: boolean; issue: RawIssue | null } }>(
+    key,
+    `mutation ($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { ${ISSUE} } } }`,
+    { input },
+  );
+  if (!data.issueCreate.success || !data.issueCreate.issue) {
+    throw new Error("Linear did not create the issue.");
+  }
+  return toIssue(data.issueCreate.issue);
+}
+
 export interface LinearComment {
   readonly id: string;
   readonly body: string;
