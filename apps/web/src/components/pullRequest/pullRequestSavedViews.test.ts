@@ -5,13 +5,13 @@ import {
   pullRequestListPreferences,
   type PullRequestListPreferences,
 } from "./pullRequestListPreferences";
-import { pullRequestSavedViewPatch } from "./pullRequestSavedViews";
+import { PULL_REQUEST_SAVED_VIEWS, pullRequestSavedViewPatch } from "./pullRequestSavedViews";
 
 const preferences = {
   involvement: "reviewing",
   state: "open",
   environmentId: EnvironmentId.make("remote"),
-  projectId: ProjectId.make("project"),
+  projects: [[EnvironmentId.make("remote"), ProjectId.make("project")]],
   host: "github.example.com",
   q: "label:bug authentication",
   draft: "hide",
@@ -44,5 +44,14 @@ describe("saved PR views", () => {
       selectedEnvironmentId: "other",
       selectedProjectId: "other",
     });
+  });
+
+  it("still applies a view saved with one project", () => {
+    const { projects: _, ...saved } = preferences;
+    const view = { ...saved, projectId: ProjectId.make("project") };
+    expect(pullRequestListPreferences(view)).toEqual(preferences);
+    expect(
+      PULL_REQUEST_SAVED_VIEWS.matches({ id: "1", name: "View", preferences: view }, preferences),
+    ).toBe(true);
   });
 });

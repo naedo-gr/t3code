@@ -28,8 +28,8 @@ import {
   pullRequestEnvironmentSetKey,
   pullRequestHostActions,
   pullRequestProjectRefKey,
+  resolvePickedProjects,
   resolveProjectScope,
-  resolveQueryEnvironmentIds,
   resolveSelectedEnvironmentId,
   sortPullRequestGroups,
   withDiffStat,
@@ -51,7 +51,8 @@ import { pullRequestListEntryId } from "./pullRequestListGroups.logic";
 export interface PullRequestsSearch extends PullRequestListPreferences {
   readonly selectedUrl?: string | undefined;
   readonly environmentId?: EnvironmentId | undefined;
-  readonly projectId?: ProjectId | undefined;
+  /** Read from older links into `projects`, then dropped. */
+  readonly projectId?: undefined;
   readonly host?: string | undefined;
   readonly repository?: string | undefined;
   readonly number?: number | undefined;
@@ -98,9 +99,16 @@ export function usePullRequestScope(
   const environmentLabels = new Map(
     environments.map((environment) => [environment.environmentId, environment.label] as const),
   );
-  const scopedProjectId = resolveProjectScope(search.projectId, projects, projectsKnown);
-  const scopedProject = findScopedProject(projects, scopedEnvironmentId, scopedProjectId);
-  const scopedProjects = pullRequestFilterProjects(projects, environmentLabels, scopedProject);
+  const pickedProjects = resolvePickedProjects(search.projects, projects, projectsKnown);
+  const pickedProjectKeys: ReadonlySet<string> = new Set(
+    pickedProjects.map((project) => pullRequestProjectRefKey(project.environmentId, project.id)),
+  );
+  // One picked project is read by its own id; several are read through `projectIds`.
+  const soleProject = pickedProjects.length === 1 ? pickedProjects[0] : undefined;
+  const scopedProjectId = soleProject?.id;
+  const scopedProjectEnvironmentId = scopedEnvironmentId ?? soleProject?.environmentId ?? null;
+  const scopedProject = findScopedProject(projects, scopedProjectEnvironmentId, scopedProjectId);
+  const scopedProjects = pullRequestFilterProjects(projects, environmentLabels, pickedProjects);
 
   const selectedHost = search.selectedHost ?? search.host;
   // A named server still connecting is kept named rather than falling back: falling back while it
@@ -109,7 +117,7 @@ export function usePullRequestScope(
   const selectedEnvironmentId = resolveSelectedEnvironmentId(
     search.selectedEnvironmentId,
     knownEnvironmentIds,
-    scopedEnvironmentId,
+    scopedProjectEnvironmentId,
   );
   const projectForRepository =
     search.repository === undefined
@@ -119,20 +127,19 @@ export function usePullRequestScope(
           host: selectedHost,
           selectedEnvironmentId,
           scopedProjectId,
-          scopedEnvironmentId,
+          scopedEnvironmentId: scopedProjectEnvironmentId,
         });
   const linkedProjectId = resolveProjectScope(search.selectedProjectId, projects, projectsKnown);
   const selectedProject =
     linkedProjectId === undefined && search.repository !== undefined
       ? projectForRepository
       : findScopedProject(projects, selectedEnvironmentId, linkedProjectId ?? scopedProjectId);
-  const queryEnvironmentIds = resolveQueryEnvironmentIds(
-    environmentIds,
-    projects,
-    scopedProject,
-    scopedProjectId,
-    projectsKnown,
-  );
+  const queryEnvironmentIds =
+    pickedProjects.length === 0
+      ? environmentIds
+      : environmentIds.filter((environmentId) =>
+          pickedProjects.some((project) => project.environmentId === environmentId),
+        );
   const unreachable = new Set(
     environments.flatMap((environment) =>
       UNREACHABLE_PHASES.has(environment.connection.phase) ? [environment.environmentId] : [],
@@ -145,7 +152,22 @@ export function usePullRequestScope(
     readonly projectIds?: ReadonlyArray<ProjectId>;
   }> => {
     const plain = queryEnvironmentIds.map((environmentId) => ({ environmentId }));
-    if (!projectsKnown || scopedProjectId !== undefined) return plain;
+    if (scopedProjectId !== undefined) return plain;
+    if (pickedProjects.length > 0) {
+      return pullRequestProjectQueries(
+        pickedProjects,
+        queryEnvironmentIds,
+        availability,
+        unreachable,
+      ).map((query) => ({
+        // Left out when every pick on the server is read, which the server takes as all projects.
+        projectIds: pickedProjects.flatMap((project) =>
+          project.environmentId === query.environmentId ? [project.id] : [],
+        ),
+        ...query,
+      }));
+    }
+    if (!projectsKnown) return plain;
     return pullRequestProjectQueries(projects, queryEnvironmentIds, availability, unreachable);
   };
   const environmentQueries = queriesFor(hostAvailability);
@@ -177,12 +199,14 @@ export function usePullRequestScope(
       : null;
   const expectedHosts = (() => {
     const byHost = new Map<string, PullRequestExpectedHost & { projectKeys: string[] }>();
-    for (const project of scopedProject ? [scopedProject] : scopedProjectId ? [] : projects) {
+    for (const project of projects) {
+      const key = pullRequestProjectRefKey(project.environmentId, project.id);
+      if (pickedProjectKeys.size > 0 && !pickedProjectKeys.has(key)) continue;
       const kind = project.repositoryIdentity?.provider;
       if (kind === undefined) continue;
       const host = sourceControlClients.changeRequestHost(project.repositoryIdentity, kind);
       const entry = byHost.get(host) ?? { host, kind, projectKeys: [] };
-      entry.projectKeys.push(pullRequestProjectRefKey(project.environmentId, project.id));
+      entry.projectKeys.push(key);
       byHost.set(host, entry);
     }
     return [...byHost.values()];
@@ -196,6 +220,7 @@ export function usePullRequestScope(
     pullRequestsSupported,
     projects,
     environmentLabels,
+    pickedProjectKeys,
     scopedProjectId,
     scopedProject,
     scopedProjects,

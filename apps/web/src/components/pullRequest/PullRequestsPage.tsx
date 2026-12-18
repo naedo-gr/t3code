@@ -222,6 +222,7 @@ export function PullRequestsPage() {
     pullRequestsSupported,
     projects,
     environmentLabels,
+    pickedProjectKeys,
     scopedProjectId,
     scopedProject,
     scopedProjects,
@@ -289,7 +290,7 @@ export function PullRequestsPage() {
           ...(next.sort && next.sort !== "ready" ? { sort: next.sort } : {}),
           ...(next.repository ? { repository: next.repository } : {}),
           ...(next.number ? { number: next.number } : {}),
-          ...(next.projectId ? { projectId: next.projectId } : {}),
+          ...(next.projects?.length ? { projects: next.projects } : {}),
           ...(next.environmentId ? { environmentId: next.environmentId } : {}),
           ...(next.host ? { host: next.host } : {}),
           ...(next.selectedHost ? { selectedHost: next.selectedHost } : {}),
@@ -557,9 +558,22 @@ export function PullRequestsPage() {
   if (environmentKey.length > 0 && snapshotEnvironmentKey !== environmentKey) {
     setSnapshotEnvironmentKey(environmentKey);
     if (loaded?.environmentKey !== environmentKey) {
-      const restored = restoredPullRequestList(baselineTargets);
+      // Kept answers are shared by every `projectIds` assignment, so they can hold unpicked projects.
+      const restore = (targets: typeof baselineTargets) => {
+        const list = restoredPullRequestList(targets);
+        if (list === null) return null;
+        return {
+          ...list,
+          entries: narrowPullRequestsToFilters(list.entries, {
+            state: search.state,
+            projectKeys: pickedProjectKeys,
+            host: search.host,
+          }),
+        };
+      };
+      const restored = restore(baselineTargets);
       const restoredPartition = (involvement: PullRequestInvolvement) =>
-        restoredPullRequestList(
+        restore(
           baselineTargets.map((target) => ({ ...target, input: { ...target.input, involvement } })),
         )?.entries;
       const authored = partitionsWanted ? restoredPartition("authored") : undefined;
@@ -625,7 +639,7 @@ export function PullRequestsPage() {
     }
     const entries = narrowPullRequestsToFilters(loaded.data.entries, {
       state: search.state,
-      projectId: scopedProjectId,
+      projectKeys: pickedProjectKeys,
       host: search.host,
     });
     return entries.length === 0 ? null : { ...loaded.data, entries };
@@ -1048,7 +1062,7 @@ export function PullRequestsPage() {
     allHostsAnswered:
       !sentCursors && !activeQuery.isPending && !activeQuery.error && activeQuery.data !== null,
     host: search.host,
-    hostScopeKey: `${environmentKey}:${scopedProject ? pullRequestProjectKey(scopedProject) : (scopedProjectId ?? "")}`,
+    hostScopeKey: `${environmentKey}:${[...pickedProjectKeys].toSorted().join()}`,
     expectedHosts,
     groups,
     statsByRow,
@@ -1274,7 +1288,7 @@ export function PullRequestsPage() {
     if (reference === null || rightPanelRef === null) return false;
     const target = pullRequestLinkPanelTarget({
       url: reference,
-      environmentId: scopedEnvironmentId ?? undefined,
+      environmentId: scopedEnvironmentId ?? scopedProject?.environmentId,
       projectId: scopedProjectId,
       primaryEnvironmentId,
       lendHostProject: true,
@@ -1387,7 +1401,7 @@ export function PullRequestsPage() {
             menuFiltered ||
             search.state !== "open" ||
             search.involvement !== "all" ||
-            scopedProjectId !== undefined ||
+            pickedProjectKeys.size > 0 ||
             search.host !== undefined
           }
           searching={typedQuery.length > 0 && (!querySettled || showingCarried)}
@@ -1513,14 +1527,18 @@ export function PullRequestsPage() {
       onHost={(host) => updateListScope({ host })}
       server={scopedEnvironmentId ?? undefined}
       serverOptions={serverMenuOptions}
-      onServer={(server) => updateListScope({ environmentId: server, projectId: undefined })}
-      projects={scopedProjects}
-      projectId={scopedProjectId}
-      projectEnvironmentId={scopedProject?.environmentId}
-      unavailable={unavailableProjects}
-      onProject={(projectId, environmentId) =>
-        updateListScope(environmentId === undefined ? { projectId } : { projectId, environmentId })
+      onServer={(server) =>
+        updateListScope({
+          environmentId: server,
+          projects: search.projects?.filter(
+            ([environmentId]) => server === undefined || environmentId === server,
+          ),
+        })
       }
+      projects={scopedProjects}
+      pickedProjects={pickedProjectKeys}
+      unavailable={unavailableProjects}
+      onProjects={(picked) => updateListScope({ projects: picked })}
     />
   );
   const columnProps = {

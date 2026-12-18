@@ -26,6 +26,7 @@ import { isStalePullRequestReply } from "@t3tools/client-runtime/pull-request-re
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import { foldPullRequestCompletionSearch } from "@t3tools/shared/pullRequestComposerTrigger";
 import type { PullRequestListSort } from "./pullRequestListPreferences";
+import type { AssignableProject } from "./pullRequestProjectAssignment.logic";
 
 export interface EnvironmentPullRequestEntry extends PullRequestListEntry {
   readonly environmentId: EnvironmentId;
@@ -315,18 +316,20 @@ export function filterPullRequestsByInvolvement<Entry extends ScopedEntry>(
   return entries;
 }
 
-export function narrowPullRequestsToFilters<Entry extends PullRequestListEntry>(
+export function narrowPullRequestsToFilters<Entry extends EnvironmentPullRequestEntry>(
   entries: ReadonlyArray<Entry>,
   filters: {
     readonly state: PullRequestListState;
-    readonly projectId: string | undefined;
+    /** Empty means every project. */
+    readonly projectKeys: ReadonlySet<string>;
     readonly host: string | undefined;
   },
 ): ReadonlyArray<Entry> {
   return entries.filter(
     (entry) =>
       (filters.state === "all" || entry.state === filters.state) &&
-      (filters.projectId === undefined || entry.projectId === filters.projectId) &&
+      (filters.projectKeys.size === 0 ||
+        filters.projectKeys.has(pullRequestProjectRefKey(entry.environmentId, entry.projectId))) &&
       (filters.host === undefined || entry.host === filters.host),
   );
 }
@@ -753,23 +756,18 @@ export function findScopedProject<
   return matches.find((project) => project.environmentId === environmentId);
 }
 
-export function resolveQueryEnvironmentIds<Id extends string>(
-  environmentIds: ReadonlyArray<Id>,
-  projects: ReadonlyArray<{ readonly id: string; readonly environmentId: Id }>,
-  scopedProject: { readonly environmentId: Id } | undefined,
-  scopedProjectId: string | undefined,
+/** The picked projects that still exist. Until projects arrive, the saved picks stand in. */
+export function resolvePickedProjects(
+  picks: ReadonlyArray<readonly [EnvironmentId, ProjectId]> | undefined,
+  projects: ReadonlyArray<AssignableProject>,
   projectsKnown: boolean,
-): ReadonlyArray<Id> {
-  if (scopedProject !== undefined) {
-    return environmentIds.filter((environmentId) => environmentId === scopedProject.environmentId);
-  }
-  if (scopedProjectId === undefined || !projectsKnown) return environmentIds;
-  const holders = new Set(
-    projects
-      .filter((project) => project.id === scopedProjectId)
-      .map((project) => project.environmentId),
+): ReadonlyArray<AssignableProject> {
+  if (picks === undefined) return [];
+  if (!projectsKnown) return picks.map(([environmentId, id]) => ({ environmentId, id }));
+  const keys = new Set(picks.map((pick) => pullRequestProjectRefKey(...pick)));
+  return projects.filter((project) =>
+    keys.has(pullRequestProjectRefKey(project.environmentId, project.id)),
   );
-  return environmentIds.filter((environmentId) => holders.has(environmentId));
 }
 
 /** Retain connecting environments to avoid matching another server's project id. */

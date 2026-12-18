@@ -37,6 +37,7 @@ import { Button } from "../ui/button";
 import {
   Menu,
   MenuCheckboxItem,
+  MenuGroup,
   MenuGroupLabel,
   MenuItem,
   MenuPopup,
@@ -66,6 +67,7 @@ import { PullRequestActorAvatar } from "./pullRequestPresentation";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import type { Unresolved } from "~/i18n/messages";
+import type { PullRequestProjectPick } from "./pullRequestListPreferences";
 
 export interface PullRequestFilterOption<Value extends string> {
   readonly value: Value;
@@ -160,7 +162,6 @@ export function PullRequestSearchInput({
   );
 }
 
-const ALL_PROJECTS_VALUE = "all";
 const ALL_HOSTS_VALUE = "";
 const ALL_SERVERS_VALUE = "";
 const UNFILTERED_VALUE = "all";
@@ -553,6 +554,105 @@ function PullRequestLabelFilter({
   );
 }
 
+function PullRequestProjectFilter({
+  projects,
+  picked,
+  unavailable,
+  onChange,
+}: {
+  projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
+  picked: ReadonlySet<string>;
+  unavailable: ReadonlyMap<string, string>;
+  onChange: (picked: ReadonlyArray<PullRequestProjectPick>) => void;
+}) {
+  const gt = useGT();
+  const label = gt({ context: "pull request filter" })`Project`;
+  const sole =
+    picked.size === 1
+      ? projects.find((project) => picked.has(pullRequestProjectKey(project)))
+      : undefined;
+  const choices = projects.toSorted(
+    (left, right) =>
+      Number(unavailable.has(pullRequestProjectKey(left))) -
+      Number(unavailable.has(pullRequestProjectKey(right))),
+  );
+  return (
+    <MenuSub>
+      <MenuSubTrigger>
+        {sole ? (
+          <ProjectFavicon project={sole} className="size-3.5" />
+        ) : (
+          <FolderGit2Icon aria-hidden className="size-3.5" />
+        )}
+        <span className="flex-1">{label}</span>
+        <span className="min-w-0 max-w-32 truncate text-xs text-muted-foreground">
+          {picked.size === 0
+            ? gt`All projects`
+            : (sole?.title ??
+              gt`${plural(
+                { count: picked.size },
+                {
+                  one: part`${{ count: picked.size }} selected`,
+                  other: part`${{ count: picked.size }} selected`,
+                },
+              )}`)}
+        </span>
+      </MenuSubTrigger>
+      <MenuSubPopup>
+        <MenuGroup>
+          <MenuGroupLabel>{label}</MenuGroupLabel>
+          <MenuCheckboxItem
+            indicatorPlacement="end"
+            checked={picked.size === 0}
+            onCheckedChange={() => onChange([])}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <LayersIcon aria-hidden className="size-3.5" />
+              <span className="min-w-0 flex-1 truncate">{gt`All projects`}</span>
+            </span>
+          </MenuCheckboxItem>
+          {choices.map((project) => {
+            const key = pullRequestProjectKey(project);
+            const reason = unavailable.get(key);
+            const item = (
+              <MenuCheckboxItem
+                key={key}
+                indicatorPlacement="end"
+                checked={picked.has(key)}
+                className={reason ? "data-disabled:pointer-events-auto" : undefined}
+                // A picked project stays clickable so it can be unpicked once it cannot be read.
+                disabled={reason !== undefined && !picked.has(key)}
+                onCheckedChange={(next) =>
+                  onChange(
+                    projects.flatMap((candidate) => {
+                      const held = pullRequestProjectKey(candidate);
+                      return (held === key ? next : picked.has(held))
+                        ? [[candidate.environmentId, candidate.id] as const]
+                        : [];
+                    }),
+                  )
+                }
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <ProjectFavicon project={project} className="size-3.5" />
+                  <span className="min-w-0 flex-1 truncate">{project.title}</span>
+                  {reason ? (
+                    <span className="shrink-0">
+                      · {gt({ context: "filter option" })`Unavailable`}
+                    </span>
+                  ) : null}
+                </span>
+              </MenuCheckboxItem>
+            );
+            if (!reason) return item;
+            return <SharedTooltipTrigger key={key} render={item} label={reason} disabled={false} />;
+          })}
+        </MenuGroup>
+      </MenuSubPopup>
+    </MenuSub>
+  );
+}
+
 export function PullRequestFiltersMenu({
   onOpenChange,
   state,
@@ -573,10 +673,9 @@ export function PullRequestFiltersMenu({
   serverOptions,
   onServer,
   projects,
-  projectId,
-  projectEnvironmentId,
+  pickedProjects,
   unavailable,
-  onProject,
+  onProjects,
 }: {
   onOpenChange?: (open: boolean) => void;
   state: PullRequestListState;
@@ -597,10 +696,9 @@ export function PullRequestFiltersMenu({
   serverOptions: ReadonlyArray<PullRequestFilterOption<string>>;
   onServer: (server: EnvironmentId | undefined) => void;
   projects: ReadonlyArray<ProjectFaviconProject & { readonly id: ProjectId }>;
-  projectId: ProjectId | undefined;
-  projectEnvironmentId: EnvironmentId | undefined;
+  pickedProjects: ReadonlySet<string>;
   unavailable: ReadonlyMap<string, string>;
-  onProject: (projectId: ProjectId | undefined, environmentId: EnvironmentId | undefined) => void;
+  onProjects: (picked: ReadonlyArray<PullRequestProjectPick>) => void;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -611,7 +709,7 @@ export function PullRequestFiltersMenu({
     involvement !== "all",
     host,
     showsServerFilter && server,
-    projectId,
+    ...pickedProjects,
     filters.draft,
     filters.review,
     filters.checks,
@@ -628,28 +726,6 @@ export function PullRequestFiltersMenu({
     updateFilters({
       [key]: value === UNFILTERED_VALUE ? undefined : value,
     } as Partial<PullRequestListFilters>);
-  const projectValue =
-    projectId === undefined || projectEnvironmentId === undefined
-      ? ALL_PROJECTS_VALUE
-      : pullRequestProjectKey({ id: projectId, environmentId: projectEnvironmentId });
-  const projectOptions: ReadonlyArray<PullRequestFilterOption<string>> = [
-    { value: ALL_PROJECTS_VALUE, label: gt`All projects`, Icon: LayersIcon },
-    ...projects
-      .toSorted(
-        (left, right) =>
-          Number(unavailable.has(pullRequestProjectKey(left))) -
-          Number(unavailable.has(pullRequestProjectKey(right))),
-      )
-      .map((project) => ({
-        value: pullRequestProjectKey(project),
-        label: project.title,
-        Icon: FolderGit2Icon,
-        project,
-        ...(unavailable.has(pullRequestProjectKey(project))
-          ? { unavailable: unavailable.get(pullRequestProjectKey(project)) }
-          : {}),
-      })),
-  ];
   return (
     <Menu onOpenChange={onOpenChange}>
       <MenuTrigger render={<Button variant="outline" />}>
@@ -736,15 +812,11 @@ export function PullRequestFiltersMenu({
           </>
         ) : null}
         <MenuSeparator />
-        <PullRequestFilterRadioSubmenu
-          label={gt({ context: "pull request filter" })`Project`}
-          value={projectValue}
-          options={projectOptions}
-          onChange={(next) => {
-            const project = projects.find((candidate) => pullRequestProjectKey(candidate) === next);
-            if (project) onProject(project.id, project.environmentId);
-            else if (projectId !== undefined) onProject(undefined, undefined);
-          }}
+        <PullRequestProjectFilter
+          projects={projects}
+          picked={pickedProjects}
+          unavailable={unavailable}
+          onChange={onProjects}
         />
       </MenuPopup>
     </Menu>

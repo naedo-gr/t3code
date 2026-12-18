@@ -44,10 +44,22 @@ describe("pull requests route search", () => {
       sort: "newest",
       number: 42,
       selectedUrl: "https://github.com/o/r/pull/42",
-      projectId: "proj-1",
+      // The link predates picking several projects.
+      projects: [["env-1", "proj-1"]],
+      projectId: undefined,
       environmentId: "env-1",
       selectedProjectId: "proj-2",
       selectedEnvironmentId: "env-2",
     });
+  });
+
+  it("keeps several projects and drops malformed ones", () => {
+    const projects = JSON.stringify([["env-1", "a"], ["env-2", "a"], ["env-1", "a"], ["env-1"], 7]);
+    expect(
+      matchedSearch(`/pull-requests?projects=${encodeURIComponent(projects)}`)?.projects,
+    ).toEqual([
+      ["env-1", "a"],
+      ["env-2", "a"],
+    ]);
   });
 });

@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import {
   EnvironmentId,
   ProjectId,
+  PULL_REQUEST_LIST_PROJECT_LIMIT,
   PullRequestInvolvement,
   PullRequestListFilters,
   PullRequestListState,
@@ -19,11 +20,15 @@ export const PullRequestListSort = Schema.Literals([
 ]);
 export type PullRequestListSort = typeof PullRequestListSort.Type;
 
+/** Project ids are unique only within an environment. */
+export const PullRequestProjectPick = Schema.Tuple([EnvironmentId, ProjectId]);
+export type PullRequestProjectPick = typeof PullRequestProjectPick.Type;
+
 export interface PullRequestListPreferences {
   readonly involvement: PullRequestInvolvement;
   readonly state: PullRequestListState;
   readonly environmentId?: EnvironmentId | undefined;
-  readonly projectId?: ProjectId | undefined;
+  readonly projects?: ReadonlyArray<PullRequestProjectPick> | undefined;
   readonly host?: string | undefined;
   readonly q?: string | undefined;
   readonly draft?: "only" | "hide" | undefined;
@@ -62,7 +67,11 @@ export const PullRequestListPreferencesSchema = Schema.Struct({
   involvement: PullRequestInvolvement,
   state: PullRequestListState,
   environmentId: Schema.optional(EnvironmentId),
+  /** Only in preferences and views saved before several projects could be picked. */
   projectId: Schema.optional(ProjectId),
+  projects: Schema.optional(
+    Schema.Array(PullRequestProjectPick).check(Schema.isMaxLength(PULL_REQUEST_LIST_PROJECT_LIMIT)),
+  ),
   host: Schema.optional(BoundedPreference),
   q: Schema.optional(BoundedPreference),
   draft: PullRequestListFilters.fields.draft,
@@ -88,11 +97,19 @@ function resolvePreferenceStorage(
 export function pullRequestListPreferences(
   search: PullRequestListPreferences | typeof PullRequestListPreferencesSchema.Type,
 ): PullRequestListPreferences {
+  const savedProjectId = "projectId" in search ? search.projectId : undefined;
+  const projects =
+    search.projects ??
+    (search.environmentId && savedProjectId
+      ? [[search.environmentId, savedProjectId] as const]
+      : []);
   return {
     involvement: search.involvement,
     state: search.state,
     ...(search.environmentId ? { environmentId: search.environmentId } : {}),
-    ...(search.projectId ? { projectId: search.projectId } : {}),
+    ...(projects.length > 0
+      ? { projects: projects.slice(0, PULL_REQUEST_LIST_PROJECT_LIMIT) }
+      : {}),
     ...(search.host ? { host: boundPullRequestFilterText(search.host) } : {}),
     ...(search.q ? { q: boundPullRequestFilterText(search.q) } : {}),
     ...(search.draft ? { draft: search.draft } : {}),

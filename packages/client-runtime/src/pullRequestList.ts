@@ -82,7 +82,7 @@ export function pullRequestProjectChoices<
         (input.servesPullRequests(project.environmentId) || isSelected(project)),
     ),
     input.environmentLabels,
-    projects.find(isSelected),
+    projects.filter(isSelected),
   );
 }
 

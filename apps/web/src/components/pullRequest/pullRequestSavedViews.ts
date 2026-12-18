@@ -18,6 +18,7 @@ function pullRequestViewMatches(
     const normalized = pullRequestListPreferences(value);
     return JSON.stringify({
       ...normalized,
+      projects: normalized.projects?.map((pick) => JSON.stringify(pick)).toSorted(),
       labels: normalized.labels?.toSorted(),
     });
   };
@@ -50,7 +51,7 @@ export function pullRequestSavedViewPatch(
     involvement: preferences.involvement,
     state: preferences.state,
     environmentId: preferences.environmentId,
-    projectId: preferences.projectId,
+    projects: preferences.projects,
     host: preferences.host,
     q: preferences.q,
     draft: preferences.draft,

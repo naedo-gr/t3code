@@ -1,5 +1,6 @@
 import type { PullRequestAction } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { T, useMessages, Var } from "gt-react";
 import { EyeIcon, SearchIcon, type LucideIcon } from "lucide-react";
@@ -15,6 +16,7 @@ import type { MessageResolver } from "~/i18n/messages";
 import { RelativeTime } from "~/components/RelativeTime";
 import { cn } from "~/lib/utils";
 import { getSourceControlPresentationForKind } from "~/sourceControlPresentation";
+import { useProject } from "~/state/entities";
 import { textDirection } from "~/textDirection";
 
 import { PullRequestChecksPopover } from "./PullRequestChecksPopover";
@@ -36,6 +38,7 @@ import {
   reviewDecisionPresentation,
 } from "./pullRequestPresentation";
 import type { PullRequestGlyphIcon } from "./pullRequestIcons";
+import { ProjectFavicon } from "../ProjectFavicon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const LABEL_SLOTS = [
@@ -172,6 +175,16 @@ function pullRequestRowStatus(entry: EnvironmentPullRequestEntry, resolve: Messa
   return checks(<T>Checks passing</T>);
 }
 
+function PullRequestRowRepository({ entry }: { entry: EnvironmentPullRequestEntry }) {
+  const project = useProject(scopeProjectRef(entry.environmentId, entry.projectId));
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1">
+      {project ? <ProjectFavicon project={project} className="size-3.5" defer /> : null}
+      <span className="truncate">{entry.repository}</span>
+    </span>
+  );
+}
+
 export type PullRequestRowTarget = Pick<
   EnvironmentPullRequestEntry,
   "environmentId" | "projectId" | "host" | "repository" | "number"
@@ -270,7 +283,7 @@ function PullRequestRowImpl({
     },
     showProjectTitle && {
       key: "repository",
-      node: <span className="min-w-0 truncate">{entry.repository}</span>,
+      node: <PullRequestRowRepository entry={entry} />,
     },
     environmentLabel && {
       key: "environment",

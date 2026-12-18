@@ -1,10 +1,11 @@
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, PULL_REQUEST_LIST_PROJECT_LIMIT } from "@t3tools/contracts";
 import { createFileRoute } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import {
   boundPullRequestFilterText,
+  PullRequestProjectPick,
   type PullRequestListSort,
 } from "../components/pullRequest/pullRequestListPreferences";
 import { SORT_OPTIONS } from "../components/pullRequest/pullRequestListOptions";
@@ -14,6 +15,7 @@ import { PullRequestsPage } from "../components/pullRequest/PullRequestsPage";
 const MAX_SEARCH_LABEL_CANDIDATES = 100;
 const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const decodeProjectId = Schema.decodeUnknownOption(ProjectId);
+const decodeProjectPick = Schema.decodeUnknownOption(PullRequestProjectPick);
 
 function searchString(value: unknown, maxLength: number) {
   if (typeof value !== "string") return undefined;
@@ -40,6 +42,17 @@ function pullRequestSearchLabels(raw: unknown): PullRequestsSearch["labels"] {
   return labels.length === 0 ? undefined : labels;
 }
 
+function pullRequestSearchProjects(raw: Record<string, unknown>): PullRequestsSearch["projects"] {
+  // Links made before several projects could be picked name one project and its server.
+  const values = Array.isArray(raw.projects) ? raw.projects : [[raw.environmentId, raw.projectId]];
+  const picks = new Map<string, PullRequestProjectPick>();
+  for (const value of values.slice(0, PULL_REQUEST_LIST_PROJECT_LIMIT)) {
+    const pick = Option.getOrUndefined(decodeProjectPick(value));
+    if (pick !== undefined) picks.set(JSON.stringify(pick), pick);
+  }
+  return picks.size === 0 ? undefined : [...picks.values()];
+}
+
 export const Route = createFileRoute("/_chat/pull-requests")({
   // Include every optional key as explicit undefined when invalid so raw parent search values do
   // not survive the router's search merge.
@@ -57,7 +70,8 @@ export const Route = createFileRoute("/_chat/pull-requests")({
       typeof raw.number === "number" && Number.isInteger(raw.number) && raw.number > 0
         ? raw.number
         : undefined,
-    projectId: Option.getOrUndefined(decodeProjectId(raw.projectId)),
+    projects: pullRequestSearchProjects(raw),
+    projectId: undefined,
     environmentId: Option.getOrUndefined(decodeEnvironmentId(raw.environmentId)),
     host:
       typeof raw.host === "string"
