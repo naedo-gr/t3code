@@ -1,3 +1,4 @@
+import { parseStandaloneIssueLink } from "@t3tools/client-runtime/issue-links";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
 import { CopyIcon, ExternalLinkIcon, SquarePenIcon } from "lucide-react";
@@ -32,29 +33,25 @@ import {
   shortDate,
   usePriorities,
 } from "./linearUi";
+import { sameUrlKey } from "./linearWorkspaces";
 
 export interface LinearIssueLink {
   readonly identifier: string;
   readonly url: string;
 }
 
-const ISSUE_PATH = /^\/([^/]+)\/issue\/([a-z][a-z0-9]*-\d+)/i;
-
 /** An issue link in this workspace, which lives under the same linear.app/<workspace> path. */
 function issueLinkIn(href: string, current: string): LinearIssueLink | null {
-  const [link, here] = [href, current].map((value) => URL.parse(value));
-  if (link?.host !== "linear.app" || here?.host !== "linear.app") return null;
-  const match = ISSUE_PATH.exec(link.pathname);
-  const workspace = here.pathname.split("/")[1];
-  if (!match?.[2] || match[1] !== workspace) return null;
-  return { identifier: match[2].toUpperCase(), url: href };
+  const [link, here] = [href, current].map((url) => parseStandaloneIssueLink(url)?.link);
+  if (!link || !here || !sameUrlKey(link.workspace, here.workspace)) return null;
+  return { identifier: link.key, url: href };
 }
 
 export function LinearIssuePanel({
   apiKey,
   workspaceId,
   identifier,
-  team,
+  team: givenTeam,
   environmentId,
   revision,
   onChanged,
@@ -101,7 +98,8 @@ export function LinearIssuePanel({
     };
   }, [apiKey, identifier, request]);
 
-  const shown = detail?.issue.identifier === identifier ? detail : null;
+  // Each issue has its own panel instance, and Linear answers a moved issue's old ID with its new one.
+  const shown = detail;
   if (shown === null) {
     return (
       <div className="flex h-full flex-col gap-4 px-5 py-14 text-sm">
@@ -125,6 +123,8 @@ export function LinearIssuePanel({
     );
   }
   const { issue } = shown;
+  // A linked issue can belong to another team, whose statuses and members differ.
+  const team = issue.identifier.startsWith(`${givenTeam?.key}-`) ? givenTeam : null;
 
   const update = (
     input: LinearIssueUpdate,

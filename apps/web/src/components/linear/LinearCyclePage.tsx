@@ -70,7 +70,6 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
   LINEAR_KEY_STORAGE,
-  LINEAR_WORKSPACES_STORAGE,
   loadCycle,
   loadTeams,
   loadWorkspace,
@@ -78,11 +77,17 @@ import {
   type LinearCycle,
   type LinearIssueUpdate,
   type LinearTeam,
-  type LinearWorkspace,
   type LinearWorkspaceInfo,
 } from "./linearApi";
 import { groupCycleIssues, orderStates, type LinearIssue } from "./linearCycle.logic";
 import { LinearBoard } from "./LinearBoard";
+import {
+  LINEAR_WORKSPACES_STORAGE,
+  LinearWorkspaces,
+  NO_WORKSPACES,
+  rememberWorkspace,
+  type LinearWorkspace,
+} from "./linearWorkspaces";
 import { LinearIssuePanel, type LinearIssueLink } from "./LinearIssuePanel";
 import {
   Avatar,
@@ -116,14 +121,6 @@ function getShortcutContext() {
 
 type CycleData = Awaited<ReturnType<typeof loadCycle>> & { readonly cycleId: string };
 
-const NO_WORKSPACES: readonly LinearWorkspace[] = [];
-const Workspaces = Schema.Array(
-  Schema.Struct({
-    id: Schema.String,
-    name: Schema.String,
-    key: Schema.String,
-  }),
-);
 const CycleTabChoice = Schema.Literals(["current", "next"]);
 const ViewChoice = Schema.Literals(["list", "board"]);
 const CRUMB =
@@ -135,7 +132,7 @@ export function LinearCyclePage() {
   const [workspaces, setWorkspaces] = useLocalStorage(
     LINEAR_WORKSPACES_STORAGE,
     NO_WORKSPACES,
-    Workspaces,
+    LinearWorkspaces,
   );
   const [activeId, setActiveId] = useLocalStorage("t3code:linear-workspace", "", Schema.String);
   const [legacyKey] = useLocalStorage(LINEAR_KEY_STORAGE, "", Schema.String);
@@ -179,7 +176,7 @@ export function LinearCyclePage() {
   const addWorkspace = (added: LinearWorkspaceInfo) => {
     setWorkspaces((current) => [
       ...current.filter((candidate) => candidate.id !== added.id),
-      { id: added.id, name: added.name, key: added.key },
+      { id: added.id, name: added.name, key: added.key, urlKey: added.urlKey },
     ]);
     setActiveId(added.id);
     setAdding(false);
@@ -196,10 +193,10 @@ export function LinearCyclePage() {
           LINEAR_WORKSPACES_STORAGE,
           (current) => [
             ...current.filter((candidate) => candidate.id !== added.id),
-            { id: added.id, name: added.name, key: added.key },
+            { id: added.id, name: added.name, key: added.key, urlKey: added.urlKey },
           ],
           NO_WORKSPACES,
-          Workspaces,
+          LinearWorkspaces,
         );
         writeLocalStorageValue(LINEAR_KEY_STORAGE, "", "", Schema.String);
       },
@@ -228,7 +225,10 @@ export function LinearCyclePage() {
         (cause: Error) => live && setTeamErrors((current) => ({ ...current, [id]: cause.message })),
       );
       loadWorkspace(apiKey).then(
-        (info) => live && setInfoByWorkspace((current) => ({ ...current, [id]: info })),
+        (info) => {
+          rememberWorkspace(info);
+          if (live) setInfoByWorkspace((current) => ({ ...current, [id]: info }));
+        },
         () => undefined,
       );
     }

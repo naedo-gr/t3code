@@ -32,6 +32,9 @@ vi.mock("../state/entities", () => ({
 }));
 
 const { useOpenIssueLink } = await import("./openIssueLink");
+const { writeLocalStorageValue } = await import("../hooks/useLocalStorage");
+const { LINEAR_WORKSPACES_STORAGE, LinearWorkspaces, NO_WORKSPACES } =
+  await import("../components/linear/linearWorkspaces");
 
 const url = "https://github.com/owner/repo/issues/1";
 const threadRef = { environmentId, threadId: ThreadId.make("thread") };
@@ -59,6 +62,30 @@ describe("useOpenIssueLink", () => {
     expect(state.openIssue).toHaveBeenCalledWith(
       threadRef,
       expect.objectContaining({ tracker: "github", scope: "owner/repo", key: "1" }),
+    );
+  });
+
+  it("opens a Linear issue with a key saved on this device, and no other workspace's", () => {
+    setup();
+    const save = (urlKey?: string) =>
+      writeLocalStorageValue(
+        LINEAR_WORKSPACES_STORAGE,
+        [{ id: "org", name: "Acme", key: "key", ...(urlKey ? { urlKey } : {}) }],
+        NO_WORKSPACES,
+        LinearWorkspaces,
+      );
+    const open = () =>
+      useOpenIssueLink(threadRef)(click(), "https://linear.app/acme/issue/DEV-188/offline-sync");
+    expect(open()).toBe(false);
+    save("elsewhere");
+    expect(open()).toBe(false);
+    for (const urlKey of ["acme", undefined]) {
+      save(urlKey);
+      expect(open()).toBe(true);
+    }
+    expect(state.openIssue).toHaveBeenLastCalledWith(
+      threadRef,
+      expect.objectContaining({ tracker: "linear-direct", scope: "acme", key: "DEV-188" }),
     );
   });
 });

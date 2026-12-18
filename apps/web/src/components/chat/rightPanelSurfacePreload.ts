@@ -11,6 +11,8 @@ export const loadIssueDetailPanel = () =>
     default: module.IssueDetailPanel,
   }));
 
+export const loadLinearIssueTab = () => import("../linear/LinearIssueTab");
+
 export const loadThreadPullRequestsPanel = () =>
   import("../pullRequest/ThreadPullRequestsPanel").then((module) => ({
     default: module.ThreadPullRequestsPanel,

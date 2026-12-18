@@ -1,19 +1,12 @@
+import type { LinearWorkspace } from "./linearWorkspaces";
 import type { LinearIssue, LinearPullRequest, LinearState, LinearUser } from "./linearCycle.logic";
 
 // ponytail: the installed server's Linear adapter reads no cycles, sub-issues or priority, so
 // this fork-only view calls Linear from the frontend with keys kept on this device.
 /** Older builds kept one key here; the page moves it into the workspace list. */
 export const LINEAR_KEY_STORAGE = "t3code:linear-api-key";
-export const LINEAR_WORKSPACES_STORAGE = "t3code:linear-workspaces";
 
-/** A Linear workspace (organization) and the personal API key that reads it. */
-export interface LinearWorkspace {
-  readonly id: string;
-  readonly name: string;
-  readonly key: string;
-}
-
-export interface LinearWorkspaceInfo extends LinearWorkspace {
+export interface LinearWorkspaceInfo extends Required<LinearWorkspace> {
   /** Signed for a day: Linear's file host wants the API key, which a browser cannot send it. */
   readonly logoUrl: string | null;
 }
@@ -179,12 +172,13 @@ function toIssue(raw: RawIssue): LinearIssue {
 
 export async function loadWorkspace(key: string): Promise<LinearWorkspaceInfo> {
   const data = await request<{
-    organization: { id: string; name: string; logoUrl: string | null };
-  }>(key, `{ organization { id name logoUrl } }`);
+    organization: { id: string; name: string; urlKey: string; logoUrl: string | null };
+  }>(key, `{ organization { id name urlKey logoUrl } }`);
   return { ...data.organization, key };
 }
 
-export async function loadTeams(key: string): Promise<LinearTeam[]> {
+/** Teams that run cycles, or the one named by `teamKey` whether it runs them or not. */
+export async function loadTeams(key: string, teamKey?: string): Promise<LinearTeam[]> {
   const data = await request<{
     teams: {
       nodes: ReadonlyArray<{
@@ -199,14 +193,15 @@ export async function loadTeams(key: string): Promise<LinearTeam[]> {
     };
   }>(
     key,
-    `{ teams(first: 10) { nodes { id key name cyclesEnabled
+    `query ($filter: TeamFilter) { teams(first: 10, filter: $filter) { nodes { id key name cyclesEnabled
       states(first: 30) { nodes { ${STATE} } }
       members(first: 50) { nodes { ${USER} active } }
       cycles(first: 2, filter: { or: [{ isActive: { eq: true } }, { isNext: { eq: true } }] }) { nodes { ${CYCLE} } }
     } } }`,
+    teamKey === undefined ? {} : { filter: { key: { eq: teamKey } } },
   );
   return data.teams.nodes
-    .filter((team) => team.cyclesEnabled)
+    .filter((team) => teamKey !== undefined || team.cyclesEnabled)
     .map((team) => ({
       id: team.id,
       key: team.key,

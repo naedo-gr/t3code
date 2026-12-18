@@ -7,6 +7,7 @@ import { resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
 import { useNavigate } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 
+import { openLinearIssue } from "../components/linear/linearWorkspaces";
 import { readIssueListPreferences } from "../components/issue/issueListPreferences";
 import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
 import { useProjects, useServerConfigs } from "../state/entities";
@@ -40,13 +41,22 @@ export function useOpenIssueLink(
     // A list page's panel ref is a placeholder, not an environment; the link names its own.
     const environmentId = threadRef?.environmentId ?? targetEnvironmentId;
     if (resolvedPanelRef === undefined || environmentId === undefined) return false;
-    if (serverConfigs.get(environmentId)?.environment.capabilities.issues !== true) return false;
-    const target = resolveIssueLinkTarget({
-      url: targetUrl,
-      projects: allProjects.filter((project) => project.environmentId === environmentId),
-      trackers,
-    });
-    if (target === null) return false;
+    const target =
+      serverConfigs.get(environmentId)?.environment.capabilities.issues === true
+        ? resolveIssueLinkTarget({
+            url: targetUrl,
+            projects: allProjects.filter((project) => project.environmentId === environmentId),
+            trackers,
+          })
+        : null;
+    if (target === null) {
+      // List pages' panels have placeholder environments and cannot show a direct Linear tab.
+      if (!serverConfigs.has(resolvedPanelRef.environmentId)) return false;
+      if (!openLinearIssue(resolvedPanelRef, targetUrl)) return false;
+      event.preventDefault();
+      event.stopPropagation();
+      return true;
+    }
     event.preventDefault();
     event.stopPropagation();
     const surface = {

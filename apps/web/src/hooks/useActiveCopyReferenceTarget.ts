@@ -129,6 +129,7 @@ function readActiveCopyReferenceTarget(
       : panelEnvironmentId;
     const issuesSupported =
       issueEnvironmentId !== null &&
+      activeSurface.tracker !== "linear-direct" &&
       registry.get(environmentServerConfigsAtom).get(issueEnvironmentId)?.environment.capabilities
         .issues === true;
     const issueDetail =
@@ -223,7 +224,10 @@ export function useActiveCopyReferenceTarget(
     issueEnvironmentId !== null &&
     serverConfigs.get(issueEnvironmentId)?.environment.capabilities.issues === true;
   const issueDetail = useEnvironmentQuery(
-    activeSurface?.kind === "issue" && issueEnvironmentId !== null && issuesSupported
+    activeSurface?.kind === "issue" &&
+      activeSurface.tracker !== "linear-direct" &&
+      issueEnvironmentId !== null &&
+      issuesSupported
       ? issueEnvironment.detail({
           environmentId: issueEnvironmentId,
           input: {

@@ -35,6 +35,7 @@ import { PullRequestDetailGhost } from "../pullRequest/PullRequestGhosts";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import {
   loadIssueDetailPanel,
+  loadLinearIssueTab,
   loadPullRequestDetailPanel,
   loadThreadPullRequestsPanel,
 } from "./rightPanelSurfacePreload";
@@ -49,6 +50,7 @@ const DevicePanel = lazy(() =>
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
+const LinearIssueTab = lazy(() => trackRequiredChunkLoad(loadLinearIssueTab));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
 
 type RightPanelTerminalProps = Omit<
@@ -210,6 +212,18 @@ export function RightPanelSurfaceContent(props: {
       );
     }
     case "issue":
+      if (surface.tracker === "linear-direct") {
+        return (
+          <Suspense fallback={null}>
+            <LinearIssueTab
+              key={surface.id}
+              surface={surface}
+              panelRef={threadRef}
+              environmentId={props.environmentId}
+            />
+          </Suspense>
+        );
+      }
       if (!props.pullRequest.capabilityKnown) return <PullRequestDetailGhost />;
       if (!props.issuesSupported) {
         return (

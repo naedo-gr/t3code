@@ -61,7 +61,8 @@ function parseIssueLink(
   return null;
 }
 
-function parseStandaloneIssueLink(url: string) {
+/** A standalone tracker's issue link, read from the URL alone. */
+export function parseStandaloneIssueLink(url: string) {
   try {
     const link = parseLinearIssueUrl(new URL(url));
     return link === null ? null : { tracker: LINEAR_KIND, link };
